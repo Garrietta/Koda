@@ -1,7 +1,7 @@
 package com.ivor.ivormusic.ui.home
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -24,17 +24,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ivor.ivormusic.util.rememberKodaHaptics
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlin.math.sign
 
 /*
  * Home moves in steps, like the blocks of a rolling desk clock: the header
@@ -50,17 +45,19 @@ import kotlin.math.sign
  *    with the same gap between them at every moment, so nothing overlaps
  *    and nothing jumps (stepWindow).
  *
- *  - Paging. A swipe turns exactly one step, however long it is, and the
- *    step is finished by a stiff spring with no visible overshoot (the
- *    standard scheme's fast spatial spring), landing with a haptic tick. A
- *    finger still held down after a step lands keeps turning steps, one
- *    after another, until it lifts.
+ *  - Following the finger, as a list does. The blocks move with the finger
+ *    the whole way, through as many steps as it travels, and a finger that
+ *    touches them while they are still moving catches them where they are.
+ *    Past the first or last step they still give, less and less, like a list
+ *    pulled past its end. Each pass over the middle between two steps gives
+ *    a light tick, like the detents of a dial.
  *
- *  - Resistance. Before a swipe is long enough to turn a step, the blocks
- *    give a little under the finger, as a list does at its end, so the touch
- *    is felt; the step then carries on from there. Let go short and they
- *    spring back. They can give only a few percent, so they never rest part
- *    way between steps.
+ *  - Snapping with a bouncy spring, as Material 3 Expressive's pager does.
+ *    Let go and the blocks settle on a step: the nearer one after a slow
+ *    release, the next one along after a flick, further after a hard fling.
+ *    The spring starts at the finger's own speed, so nothing stops and
+ *    restarts, and it swings a little past the step and back (stepDamping
+ *    keeps that swing the same size over a long travel).
  *
  * The last step is different when something is playing on a phone: the
  * bar itself turns into the last block. The Now playing block grows up out
@@ -68,9 +65,14 @@ import kotlin.math.sign
  * below it, while the bar fades away into it. The stepper reports how far
  * that has gone ([HomeSteps.morph]) so the bar can follow.
  *
- * One coroutine owns the position, so nothing can stop a step part way,
- * and the steps take their own drags rather than scrolling, so a swipe
- * here neither hides the navigation nor closes the bar into its bubble.
+ * One coroutine owns the position [scar]: every settle is one animation it
+ * runs, and a new one (a finger taking hold, a release, a step asked for
+ * from outside) replaces it in order, so nothing can cancel a settle and
+ * leave the blocks frozen part way. While a finger has hold of the blocks
+ * they are drawn where it has them ([HomeSteps.fingerAt]) and the position
+ * is not touched at all. The steps take their own drags rather than
+ * scrolling, so a swipe here neither hides the navigation nor closes the
+ * bar into its bubble.
  */
 
 /** The gap between blocks, and between the lower block and the bar. */
@@ -82,40 +84,29 @@ internal val STEP_BAR = 68.dp
 /** The rounding of a window's moving edge, where it cuts across a block. */
 private val STEP_MASK_RADIUS = 28.dp
 
-/** How much a block closing into the top fades back by the time it is gone, and how faint one opening at the foot begins. */
-private const val STEP_FADE_OUT = 0.6f
-private const val STEP_FADE_IN = 0.45f
-
-/** Before a step turns, the blocks follow the finger at this share of its travel, at most this share of a step. */
-private const val STEP_NUDGE = 0.4f
-private const val STEP_NUDGE_MOST = 0.06f
-
-/** A swipe turns a step once it has moved this share of a step... */
-private const val STEP_TURN_AT = 0.12f
-
-/**
- * With the finger still down, the next step turns this long after the
- * swipe's step has landed, so a swipe lifted at its natural end turns one;
- * after that, held steps follow each other this much sooner.
- */
-private const val STEP_HOLD_MILLIS = 280L
-private const val STEP_HOLD_REPEAT_MILLIS = 120L
-
-/** A swipe too short to turn a step turns one if it ends faster than this, in steps a second. */
-private const val STEP_FLICK = 2f
-
 /** The share of the last step over which the Now playing block fades in out of the bar. */
 private const val BAR_BLOCK_FADE_IN = 0.15f
 
-/**
- * A step's spring: Material's standard fast spatial spring, stiff and all
- * but critically damped, so a step lands firmly with no bounce to see.
- */
-private const val STEP_STIFFNESS = 1400f
-private const val STEP_DAMPING = 0.9f
+/** The shortest time between two ticks, so a fling through several steps ticks once per step rather than rattling. */
+private const val STEP_TICK_GAP_MILLIS = 40L
 
-/** Letting go short: the blocks spring back from their nudge. */
-private const val STEP_RETURN_STIFFNESS = 700f
+/** Further than this from their step, in steps, the blocks are still visibly moving and a touch catches them. */
+private const val STEP_CATCH = 0.03f
+
+/** How close, in steps, a settle comes before it lands; under a pixel on any phone. */
+private const val STEP_SETTLED = 0.001f
+
+/** What the owner of the position is asked to do. */
+internal sealed interface StepEvent {
+    /** A finger took hold: whatever was moving the blocks stops. */
+    data object Grab : StepEvent
+
+    /** The finger let go at [velocity] steps a second; the blocks settle on the target. */
+    data class Release(val velocity: Float) : StepEvent
+
+    /** A step was asked for from outside (the tab tapped, the blocks changed); the blocks go there from [velocity]. */
+    data class Go(val velocity: Float) : StepEvent
+}
 
 /**
  * Where Home's steps stand, shared with the screen that hosts the bar:
@@ -124,22 +115,34 @@ private const val STEP_RETURN_STIFFNESS = 700f
  */
 @Stable
 class HomeSteps {
-    /** The step the blocks stand at: 0 is the first two; fractional only while one turns. */
-    val position = Animatable(0f)
+    /** Where the blocks stand when no finger has them: 0 is the first two; fractional while they settle. */
+    val position = Animatable(0f, STEP_SETTLED)
 
-    /** The step the blocks are at or snapping to. */
+    /** The step the blocks are at or settling on. */
     var target by mutableIntStateOf(0)
-        private set
+        internal set
 
-    /** How far a swipe not yet long enough to turn a step has nudged the blocks, in steps. */
-    var nudge by mutableFloatStateOf(0f)
+    /** A finger has hold of the blocks, so they are drawn at [fingerAt] rather than [position]. */
+    var held by mutableStateOf(false)
+        internal set
 
-    /** Where the blocks are drawn: the position and any nudge. */
-    val shown: Float get() = position.value + nudge
+    /** Where the finger has the blocks while it holds them, in steps. */
+    var fingerAt by mutableFloatStateOf(0f)
+        internal set
 
-    /** Snaps the blocks to [step]; the stepper plays the turn. */
+    /** The finger is down on the blocks; set and cleared by the gesture itself, never by the owner. */
+    internal var fingerDown = false
+
+    /** Where the blocks are drawn. */
+    val shown: Float get() = if (held) fingerAt else position.value
+
+    /** The owner's instructions, newest first; one waiting is enough. */
+    internal val events = Channel<StepEvent>(Channel.CONFLATED)
+
+    /** Sends the blocks to [step]; the stepper plays the travel. */
     fun stepTo(step: Int) {
         target = step.coerceIn(0, lastStep)
+        events.trySend(StepEvent.Go(position.velocity))
     }
 
     /** How many blocks there are. */
@@ -174,43 +177,6 @@ class HomeSteps {
     val stepping: Boolean get() = landing && !overlayOpen
 }
 
-/** The part of the steps' box a block is seen through, top and bottom in pixels from the box's top. */
-internal data class StepWindow(val top: Float, val bottom: Float) {
-    val height: Float get() = bottom - top
-}
-
-/**
- * The window of a block at [at] steps from the top slot (0 the top slot,
- * 1 the bottom, -1 gone above, 2 still to come), for slots [slot] tall
- * with [gap] between them; null when none of it shows.
- *
- * Going up out of the top slot its window closes into the top edge; between
- * the slots it is whole and moves; coming into the bottom slot its window
- * opens up from the foot, its top edge following the block above at one
- * gap's distance. At every position the windows in view tile the box.
- */
-internal fun stepWindow(at: Float, slot: Float, gap: Float): StepWindow? {
-    val pitch = slot + gap
-    val window = when {
-        at <= -1f || at >= 2f -> return null
-        // Its foot stays one gap above the block rising into the top slot.
-        at < 0f -> StepWindow(0f, (1f + at) * pitch - gap)
-        at <= 1f -> StepWindow(at * pitch, at * pitch + slot)
-        else -> StepWindow((at - 1f) * pitch + pitch, slot + pitch)
-    }
-    return window.takeIf { it.height > 0.5f }
-}
-
-/** How opaque a block at [at] is: fading back as it closes into the top, faint as it opens at the foot. */
-internal fun stepFade(at: Float): Float = when {
-    at < 0f -> 1f - STEP_FADE_OUT * (-at).coerceIn(0f, 1f)
-    at > 1f -> 1f - (1f - STEP_FADE_IN) * (at - 1f).coerceIn(0f, 1f)
-    else -> 1f
-}
-
-/** How far a swipe that has moved [moved] steps nudges the blocks before it turns one. */
-internal fun stepNudge(moved: Float): Float = (moved * STEP_NUDGE).coerceIn(-STEP_NUDGE_MOST, STEP_NUDGE_MOST)
-
 /** A rounded window cut across a block, in the block's own coordinates, rounded only on the edges that cut it. */
 private class StepWindowShape(
     private val top: Float,
@@ -233,59 +199,6 @@ private class StepWindowShape(
 }
 
 /**
- * Which way a swipe that has moved [moved] steps from where the finger
- * went down (positive onward) turns: +1 or -1 once it has gone
- * [STEP_TURN_AT], 0 before. However far it goes, a swipe turns one step.
- */
-internal fun swipeTurn(moved: Float): Int = when {
-    moved >= STEP_TURN_AT -> 1
-    moved <= -STEP_TURN_AT -> -1
-    else -> 0
-}
-
-/**
- * Whether a finger still held down turns the next step: the swipe has
- * turned its step, the finger is still off to one side ([direction] not 0),
- * and the last step has been landed for [landedMillis], long enough after
- * [heldSteps] steps already turned by holding.
- */
-internal fun holdTurns(turned: Boolean, direction: Int, landedMillis: Long, heldSteps: Int): Boolean =
-    turned && direction != 0 &&
-        landedMillis >= (if (heldSteps == 0) STEP_HOLD_MILLIS else STEP_HOLD_REPEAT_MILLIS)
-
-/** Whether a swipe that ended without turning a step was a flick at [velocity] steps a second (positive onward). */
-internal fun flickTurn(velocity: Float): Int = when {
-    velocity >= STEP_FLICK -> 1
-    velocity <= -STEP_FLICK -> -1
-    else -> 0
-}
-
-/** The step a turn of [direction] from [from] lands on, one step at most and within the steps. */
-internal fun stepTarget(from: Int, direction: Int, last: Int): Int =
-    (from + direction.sign).coerceIn(0, last)
-
-/** The next whole step from [position] on the way to [target]. */
-internal fun nextStepToward(position: Float, target: Int): Float = when {
-    target > position -> minOf(floor(position) + 1f, target.toFloat())
-    target < position -> maxOf(ceil(position) - 1f, target.toFloat())
-    else -> position
-}
-
-/**
- * The swipe in progress: how far the finger has moved in steps, whether it
- * has turned its step, the steps turned since by holding, and when the
- * blocks last came to rest (0 while a step is playing).
- */
-private class StepSwipe {
-    var moved = 0f
-    var turned = false
-    var held = 0
-    var landedAt = 0L
-    var hold: Job? = null
-    var settle: Job? = null
-}
-
-/**
  * The blocks as steps: [count] blocks, each drawn by [block] at the
  * height it is given. The box fills down to the bottom of the bar
  * ([barReserve] is the bar and the gap above it, zero with nothing
@@ -301,52 +214,76 @@ internal fun BlockSteps(
     block: @Composable (index: Int, morph: () -> Float) -> Unit,
 ) {
     val haptics = rememberKodaHaptics()
-    val scope = rememberCoroutineScope()
     LaunchedEffect(count, endsWithBar) {
         steps.count = count
         steps.endsWithBar = endsWithBar
         if (steps.target > steps.lastStep) steps.stepTo(steps.lastStep)
     }
-    // The one owner of the position. A step cut short when Home last left
-    // the screen lands first. After that the blocks go to each new target
-    // one whole step at a time, every step a snap that lands with a tick; a
-    // target that changes on the way takes over from where the blocks are.
+    // The one owner of the position. Coming back on screen, anything left
+    // over from before (a settle cut short, a finger that never let go)
+    // lands on the target at once. After that each instruction replaces the
+    // one before: a finger taking hold stops the blocks where they are, and
+    // a release or a step asked for settles them on the target, starting at
+    // the speed they were already going.
     LaunchedEffect(steps) {
+        while (steps.events.tryReceive().isSuccess) Unit
+        steps.fingerDown = false
+        steps.held = false
         if (steps.position.value != steps.target.toFloat()) steps.position.snapTo(steps.target.toFloat())
-        snapshotFlow { steps.target }.drop(1).collectLatest {
-            // The step carries on from where the finger nudged the blocks.
-            if (steps.nudge != 0f) {
-                steps.position.snapTo(steps.position.value + steps.nudge)
-                steps.nudge = 0f
+        steps.events.receiveAsFlow().collectLatest { event ->
+            // The finger has the blocks; its release decides where they go.
+            if (steps.fingerDown) return@collectLatest
+            // Hand the blocks over from the finger without a jump.
+            if (steps.held) {
+                steps.position.snapTo(steps.fingerAt)
+                steps.held = false
             }
-            while (true) {
-                val target = steps.target
-                val position = steps.position.value
-                if (position == target.toFloat()) break
-                val next = nextStepToward(position, target)
-                steps.position.animateTo(next, spring(dampingRatio = STEP_DAMPING, stiffness = STEP_STIFFNESS))
+            val velocity = when (event) {
+                is StepEvent.Release -> event.velocity
+                is StepEvent.Go -> event.velocity
+                StepEvent.Grab -> 0f
+            }
+            val target = steps.target.toFloat()
+            val distance = target - steps.position.value
+            if (distance == 0f && velocity == 0f) return@collectLatest
+            steps.position.animateTo(
+                target,
+                spring(dampingRatio = stepDamping(distance), stiffness = STEP_STIFFNESS, visibilityThreshold = STEP_SETTLED),
+                initialVelocity = velocity,
+            )
+        }
+    }
+    // A tick each time the blocks pass the middle between two steps, under
+    // the finger or on their own.
+    LaunchedEffect(steps) {
+        var lastTick = 0L
+        snapshotFlow { nearestStep(steps.shown) }.drop(1).collect {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastTick >= STEP_TICK_GAP_MILLIS) {
+                lastTick = now
                 haptics.tick()
             }
         }
     }
-    var stepPx by remember { mutableStateOf(1f) }
-    val swipe = remember { StepSwipe() }
-    // The finger never moves the blocks: a swipe turns one step, and a
-    // finger held down after it has landed turns the next ones.
-    fun turn(direction: Int): Boolean {
-        val next = stepTarget(steps.target, direction, steps.lastStep)
-        if (next == steps.target) return false
-        steps.stepTo(next)
-        return true
+    var stepPx by remember { mutableFloatStateOf(1f) }
+    // Where the finger would have the blocks if there were no ends, in steps.
+    var raw by remember { mutableFloatStateOf(0f) }
+    fun grab() {
+        val shown = steps.shown
+        raw = stepUnedge(shown, steps.lastStep)
+        steps.fingerAt = shown
+        steps.fingerDown = true
+        steps.held = true
+        steps.events.trySend(StepEvent.Grab)
     }
+    // Moving visibly: a touch now catches the blocks rather than tapping a
+    // tile. The last pixels of a bounce do not count, so a tap straight
+    // after a swipe still opens what it lands on.
+    val moving by remember { derivedStateOf { abs(steps.position.value - steps.target) > STEP_CATCH } }
     val drag = rememberDraggableState { delta ->
-        swipe.moved -= delta / stepPx
-        if (!swipe.turned) {
-            val direction = swipeTurn(swipe.moved)
-            // Long enough: the step turns. Not yet, or at either end: the
-            // blocks give a little under the finger.
-            if (direction != 0 && turn(direction)) swipe.turned = true else steps.nudge = stepNudge(swipe.moved)
-        }
+        if (!steps.fingerDown) grab()
+        raw -= delta / stepPx
+        steps.fingerAt = stepEdge(raw, steps.lastStep)
     }
     Layout(
         content = { for (i in 0 until count) block(i) { if (endsWithBar && i == count - 1) steps.morph else 0f } },
@@ -355,45 +292,19 @@ internal fun BlockSteps(
             .draggable(
                 drag,
                 Orientation.Vertical,
-                onDragStarted = {
-                    swipe.settle?.cancel()
-                    swipe.moved = 0f
-                    swipe.turned = false
-                    swipe.held = 0
-                    swipe.landedAt = 0L
-                    // While the finger stays down, each landing is followed
-                    // by the next step after a moment.
-                    swipe.hold?.cancel()
-                    swipe.hold = scope.launch {
-                        while (isActive) {
-                            delay(30)
-                            val now = System.currentTimeMillis()
-                            val resting = !steps.position.isRunning && steps.position.value == steps.target.toFloat()
-                            if (!resting) {
-                                swipe.landedAt = 0L
-                                continue
-                            }
-                            if (swipe.landedAt == 0L) swipe.landedAt = now
-                            val direction = swipeTurn(swipe.moved)
-                            val next = steps.target + direction
-                            if (holdTurns(swipe.turned, direction, now - swipe.landedAt, swipe.held) && next in 0..steps.lastStep) {
-                                swipe.held++
-                                swipe.landedAt = 0L
-                                turn(direction)
-                            }
-                        }
-                    }
-                },
+                // Blocks still moving are caught by the first touch, as a
+                // flung list is, rather than after the touch slop.
+                startDragImmediately = moving,
+                onDragStarted = { if (!steps.fingerDown) grab() },
                 onDragStopped = { velocity ->
-                    swipe.hold?.cancel()
-                    if (!swipe.turned && turn(flickTurn(-velocity / stepPx))) swipe.turned = true
-                    // Let go short: the blocks spring back from their nudge.
-                    if (!swipe.turned && steps.nudge != 0f) {
-                        swipe.settle = scope.launch {
-                            animate(steps.nudge, 0f, animationSpec = spring(dampingRatio = 1f, stiffness = STEP_RETURN_STIFFNESS)) { value, _ ->
-                                steps.nudge = value
-                            }
-                        }
+                    if (steps.fingerDown) {
+                        steps.fingerDown = false
+                        val last = steps.lastStep
+                        // Onward is up the screen.
+                        val speed = -velocity / stepPx
+                        val target = releaseTarget(steps.fingerAt, speed, last)
+                        steps.target = target
+                        steps.events.trySend(StepEvent.Release(carriedVelocity(speed, target, last)))
                     }
                 },
             ),
@@ -403,7 +314,8 @@ internal fun BlockSteps(
         val height = constraints.maxHeight
         val width = constraints.maxWidth
         val slot = ((height - bar - gap) / 2).coerceAtLeast(1)
-        stepPx = (slot + gap).toFloat()
+        val pitch = slot + gap
+        stepPx = pitch.toFloat()
         val position = steps.shown
         val barHeight = STEP_BAR.roundToPx()
         val maskRadius = STEP_MASK_RADIUS.toPx()
@@ -422,7 +334,9 @@ internal fun BlockSteps(
                     if (m <= 0f) return@forEachIndexed
                     val full = slot + bar
                     val h = (barHeight + (full - barHeight) * m).roundToInt().coerceAtLeast(1)
-                    val top = ((height - barHeight) + ((slot + gap) - (height - barHeight)) * m).roundToInt()
+                    // Swinging past the last step, it rises on with the block above.
+                    val past = ((1f - at) * pitch).coerceAtLeast(0f)
+                    val top = ((height - barHeight) + (pitch - (height - barHeight)) * m - past).roundToInt()
                     val placeable = measurable.measure(Constraints.fixed(width, h))
                     placeable.placeWithLayer(0, top, zIndex = 0.5f) {
                         alpha = (m / BAR_BLOCK_FADE_IN).coerceIn(0f, 1f)
