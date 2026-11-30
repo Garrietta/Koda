@@ -17,6 +17,9 @@
     <string name="podcast_refresh">Refresh feed</string>
     <string name="podcast_remove">Remove feed</string>
     <string name="podcast_error_title">Could not add feed</string>
+    <!-- The pill on Home's Podcasts page. -->
+    <string name="podcast_follow_show">Follow a show</string>
+    <string name="podcast_following_show">Adding…</string>
     <string name="action_back">Back</string>
     <string name="action_shuffle">Shuffle</string>
 </resources>

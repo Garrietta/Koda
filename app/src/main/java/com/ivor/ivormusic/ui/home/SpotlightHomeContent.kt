@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
@@ -199,6 +200,14 @@ fun SpotlightHomeContent(
     val podcastFeeds by viewModel.podcastFeeds.collectAsState()
     // The show opened from the Podcasts page, over the page itself.
     var openShow by remember { mutableStateOf<com.ivor.ivormusic.data.PodcastFeed?>(null) }
+    // Following a show from the Podcasts page. The page is where the New
+    // episodes tile ("Follow a show") leads, but it had no way to add one:
+    // the only Add button was in the Library's Podcasts tab. The feeds are
+    // process-wide, so a show added here appears on the page at once.
+    val podcastsViewModel: com.ivor.ivormusic.ui.podcast.PodcastsViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel()
+    val addShowState by podcastsViewModel.addingState.collectAsState()
+    var showAddShow by remember { mutableStateOf(false) }
 
     // Home is the blocks. A tile opens a page of its own, which grows out
     // of the tile in the tile's color (BlockReveal). What a page lists is
@@ -605,7 +614,8 @@ fun SpotlightHomeContent(
             (filter != SpotlightFilter.Recommended || discoveryCollections.isEmpty()) &&
             (filter != SpotlightFilter.Playlists || ownPlaylists.isEmpty()) &&
             (filter != SpotlightFilter.Artists || libArtists.isEmpty()) &&
-            (filter != SpotlightFilter.Albums || libAlbums.isEmpty())
+            (filter != SpotlightFilter.Albums || libAlbums.isEmpty()) &&
+            (filter != SpotlightFilter.Podcasts || podcastFeeds.isEmpty())
         ) {
             item(key = "empty") { SpotlightEmptyState(filter) }
         }
@@ -871,6 +881,16 @@ fun SpotlightHomeContent(
                         } else {
                             null
                         },
+                        extras = {
+                            if (filter == SpotlightFilter.Podcasts) {
+                                FollowShowPill(
+                                    adding = addShowState is com.ivor.ivormusic.ui.podcast.PodcastsViewModel.AddFeedState.Working,
+                                    // The page's main action until a show is followed.
+                                    prominent = podcastFeeds.isEmpty(),
+                                    onClick = { showAddShow = true },
+                                )
+                            }
+                        },
                     )
                 }
                 pageSections()
@@ -905,6 +925,55 @@ fun SpotlightHomeContent(
             }
           }
         }
+    }
+
+    if (showAddShow) {
+        com.ivor.ivormusic.ui.podcast.AddPodcastDialog(
+            onDismiss = { showAddShow = false },
+            onConfirm = { url ->
+                showAddShow = false
+                podcastsViewModel.addFeed(url)
+            },
+        )
+    }
+    when (val state = addShowState) {
+        is com.ivor.ivormusic.ui.podcast.PodcastsViewModel.AddFeedState.Error -> androidx.compose.material3.AlertDialog(
+            onDismissRequest = { podcastsViewModel.consumeAddFeedState() },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { podcastsViewModel.consumeAddFeedState() }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+            title = { Text(stringResource(R.string.podcast_error_title)) },
+            text = { Text(state.message) },
+        )
+        // The show is on the page now; the pill goes back to Follow a show.
+        is com.ivor.ivormusic.ui.podcast.PodcastsViewModel.AddFeedState.Done ->
+            LaunchedEffect(state) { podcastsViewModel.consumeAddFeedState() }
+        else -> Unit
+    }
+}
+
+/**
+ * Follow a show: the first pill on the Podcasts page. Filled while no show
+ * is followed (it is the page's one action then), tonal beside a library.
+ */
+@Composable
+private fun FollowShowPill(adding: Boolean, prominent: Boolean, onClick: () -> Unit) {
+    val height = Modifier.height(HERO_BUTTON_HEIGHT)
+    val label: @Composable () -> Unit = {
+        if (adding) {
+            CircularProgressIndicator(Modifier.size(HERO_ICON_SIZE), strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(HERO_ICON_SIZE))
+        }
+        Spacer(Modifier.width(HERO_ICON_GAP))
+        Text(stringResource(if (adding) R.string.podcast_following_show else R.string.podcast_follow_show))
+    }
+    if (prominent) {
+        androidx.compose.material3.Button(onClick = onClick, enabled = !adding, modifier = height, contentPadding = HERO_BUTTON_PADDING) { label() }
+    } else {
+        androidx.compose.material3.FilledTonalButton(onClick = onClick, enabled = !adding, modifier = height, contentPadding = HERO_BUTTON_PADDING) { label() }
     }
 }
 

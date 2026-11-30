@@ -384,8 +384,12 @@ private fun EmptyPodcastsMessage(
     }
 }
 
+/**
+ * Paste a show's RSS feed URL to follow it. Shared by the Library's
+ * Podcasts tab and the Podcasts page Home's New episodes tile opens.
+ */
 @Composable
-private fun AddPodcastDialog(
+internal fun AddPodcastDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
