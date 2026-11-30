@@ -1,5 +1,6 @@
 package com.ivor.ivormusic.ui.home
 
+import com.ivor.ivormusic.ui.components.pressSpring
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.getValue
@@ -196,12 +197,19 @@ internal fun BlocksHome(
     val djFill = djColors?.container ?: scheme.primaryContainer
     val djInk = djColors?.onContainer ?: scheme.onPrimaryContainer
     val djGlow = remember(djFill) { djFill.vividNeighbor()?.let { androidx.compose.ui.graphics.lerp(djFill, it, 0.8f) } }
+    // Each tile gives a little under the finger and springs back when let
+    // go (pressSpring); the source is shared with the tile's clickable.
+    val indication = androidx.compose.foundation.LocalIndication.current
+    val presses = remember { mutableMapOf<BlockKind, androidx.compose.foundation.interaction.MutableInteractionSource>() }
     fun Modifier.block(kind: BlockKind, shape: Shape, color: Color, glow: Color? = null): Modifier = this
         .onGloballyPositioned {
             onBounds(kind, it.boundsInRoot())
             faces?.bounds?.set(kind, it.boundsInRoot())
             faces?.shapes?.set(kind, shape)
         }
+        // Inside the bounds above and outside the face below, so a page
+        // grows from the tile's true size and shows it unshrunk.
+        .pressSpring(presses.getOrPut(kind) { androidx.compose.foundation.interaction.MutableInteractionSource() })
         .then(
             faces?.layer(kind)?.let { layer ->
                 Modifier.drawWithContent {
@@ -218,7 +226,11 @@ internal fun BlocksHome(
                 Modifier.background(color)
             },
         )
-        .clickable(role = Role.Button) { onOpen(kind) }
+        .clickable(
+            interactionSource = presses.getValue(kind),
+            indication = indication,
+            role = Role.Button,
+        ) { onOpen(kind) }
 
     // The pieces of Home, each a function of its size, so a phone stacks
     // them in one column and an unfolded screen sets them in two.
