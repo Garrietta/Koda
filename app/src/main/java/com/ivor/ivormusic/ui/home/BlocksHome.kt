@@ -778,9 +778,10 @@ class NowPlaying(
 )
 
 /**
- * What is playing, as the last of Home's steps: the cover large, in the
- * cover's own vivid color, with the title, the artist, and play and next.
- * A tap anywhere else opens the player.
+ * What is playing, as the last of Home's steps: the cover filling the
+ * whole block, with the cover's own vivid color rising from the foot under
+ * the title, the artist, and next and play. A tap anywhere else opens the
+ * player.
  *
  * It grows out of the now-playing bar ([morph] 0 is the bar's rectangle,
  * 1 the block): the ground turns from the bar's color to the cover's and
@@ -796,55 +797,75 @@ private fun NowPlayingBlock(playing: NowPlaying, morph: () -> Float) {
     val ground = block?.container ?: scheme.surfaceContainerHigh
     val ink = block?.onContainer ?: scheme.onSurface
     val barColor = scheme.primaryContainer
-    androidx.compose.foundation.layout.BoxWithConstraints(
+    Box(
         Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(topStart = Tile, topEnd = Tile, bottomEnd = Tile, bottomStart = Tight))
             .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(barColor, ground, morph())) }
-            .clickable(onClickLabel = song.title, role = Role.Button, onClick = playing.onOpen)
-            .padding(14.dp)
-            .graphicsLayer { alpha = (morph() * 1.6f - 0.6f).coerceIn(0f, 1f) },
+            .clickable(onClickLabel = song.title, role = Role.Button, onClick = playing.onOpen),
     ) {
-        // The cover as tall as the block, but never more than two fifths of its
-        // width, so the words beside it keep a line.
-        val cover = minOf(maxHeight, maxWidth * 0.42f).coerceAtLeast(0.dp)
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(cover).clip(RoundedCornerShape(28.dp))) { BlockCover(song) }
-            Spacer(Modifier.width(16.dp))
-            // The words and the buttons as one group, centred beside the cover.
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column {
-                    Text(stringResource(R.string.blocks_now_playing), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.8f))
-                    Text(
-                        song.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.FilledIconButton(
-                        onClick = playing.onToggle,
-                        modifier = Modifier.size(56.dp),
-                        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = ink, contentColor = ground),
-                    ) {
-                        Icon(
-                            if (playing.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(if (playing.isPlaying) R.string.widget_action_pause else R.string.widget_action_play),
-                        )
-                    }
-                    androidx.compose.material3.FilledTonalIconButton(
-                        onClick = playing.onNext,
-                        modifier = Modifier.size(48.dp),
-                        colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = androidx.compose.ui.graphics.lerp(ground, ink, 0.16f),
-                            contentColor = ink,
+        // The cover fills the whole block, edge to edge, and comes up as the
+        // block opens out of the bar.
+        // The cover's own color rises from the foot over it, so the words and
+        // buttons sit on that color while the picture shows clear above them.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = (morph() * 1.6f - 0.6f).coerceIn(0f, 1f) }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to ground.copy(alpha = 0f),
+                            0.38f to ground.copy(alpha = 0f),
+                            0.72f to ground.copy(alpha = 0.86f),
+                            1f to ground,
                         ),
-                    ) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.widget_action_next))
-                    }
+                    )
+                },
+        ) {
+            BlockCover(song)
+        }
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 22.dp, vertical = 20.dp)
+                .graphicsLayer { alpha = (morph() * 1.6f - 0.6f).coerceIn(0f, 1f) },
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.blocks_now_playing), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.8f))
+                Text(
+                    song.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(song.artist, style = MaterialTheme.typography.titleMedium, color = ink.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = playing.onNext,
+                    modifier = Modifier.size(52.dp),
+                    colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = androidx.compose.ui.graphics.lerp(ground, ink, 0.16f),
+                        contentColor = ink,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.widget_action_next))
+                }
+                androidx.compose.material3.FilledIconButton(
+                    onClick = playing.onToggle,
+                    modifier = Modifier.size(64.dp),
+                    colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = ink, contentColor = ground),
+                ) {
+                    Icon(
+                        if (playing.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (playing.isPlaying) R.string.widget_action_pause else R.string.widget_action_play),
+                        modifier = Modifier.size(30.dp),
+                    )
                 }
             }
         }
