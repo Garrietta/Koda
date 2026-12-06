@@ -642,9 +642,16 @@ fun SpotlightHomeContent(
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val stepped = maxWidth < WIDE_HOME
             val withPanel = !stepped && nowPlayingPanel != null && homeSteps != null
+            // Read here, in composition, so a page closing or the search
+            // closing recomposes this and hands the steps the new value. Read
+            // only inside the SideEffect, those changes were not observed: the
+            // steps went on believing a page was open after it had closed, and
+            // the bar stayed a bubble over the Now playing block.
+            val landing = stepped && !homeSearch.open && openBlock == null
+            val wideLanding = withPanel && openBlock == null
             androidx.compose.runtime.SideEffect {
-                homeSteps?.landing = stepped && !homeSearch.open && openBlock == null
-                homeSteps?.wideLanding = withPanel && openBlock == null
+                homeSteps?.landing = landing
+                homeSteps?.wideLanding = wideLanding
             }
             val topBar: @Composable () -> Unit = {
                 TopBarSection(

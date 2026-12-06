@@ -1336,7 +1336,9 @@ fun HomeScreen(
                                             // The DJ opens from its tile as a page over Home,
                                             // in the tile's color, rather than as a change of tab.
                                             var djOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                                            androidx.compose.runtime.SideEffect { homeSteps.overlayOpen = djOpen }
+                                            // Read in composition, so the DJ closing is observed.
+                                            val djShowing = djOpen
+                                            androidx.compose.runtime.SideEffect { homeSteps.overlayOpen = djShowing }
                                             var djOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
                                             val blockFaces = rememberBlockFaces()
                                             val djPageScroll = androidx.compose.foundation.lazy.rememberLazyListState()
