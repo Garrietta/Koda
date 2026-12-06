@@ -432,7 +432,7 @@ internal fun HomeSearchPage(
                     val top = pillTop * (1f - p)
                     val bottom = (pillTop + SEARCH_FIELD_HEIGHT.toPx()) + (size.height - pillTop - SEARCH_FIELD_HEIGHT.toPx()) * p
                     val radius = SEARCH_FIELD_HEIGHT.toPx() / 2f * (1f - p)
-                    shape = RevealWindow(inset, top, size.width - inset, bottom, radius)
+                    shape = SearchRevealWindow(inset, top, size.width - inset, bottom, radius)
                     clip = true
                 },
         ) {
@@ -516,7 +516,7 @@ internal fun HomeSearchPage(
 }
 
 /** A rounded rectangle at a place of its own inside the layer: the search page's growing window. */
-private class RevealWindow(
+private class SearchRevealWindow(
     private val left: Float,
     private val top: Float,
     private val right: Float,
