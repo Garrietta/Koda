@@ -58,6 +58,24 @@ class GeminiTtsRepository(
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
 
+    private fun speechRequestBody(text: String, voiceName: String): String = JSONObject()
+        .put("contents", JSONArray().put(
+            JSONObject().put("parts", JSONArray().put(
+                JSONObject().put("text", text)
+            ))
+        ))
+        .put("generationConfig", JSONObject()
+            .put("responseModalities", JSONArray().put("AUDIO"))
+            .put("speechConfig", JSONObject()
+                .put("voiceConfig", JSONObject()
+                    .put("prebuiltVoiceConfig", JSONObject()
+                        .put("voiceName", voiceName)
+                    )
+                )
+            )
+        )
+        .toString()
+
     /** The selected TTS voice. */
     var voice: String
         get() = prefs.getString(KEY_VOICE, DEFAULT_VOICE) ?: DEFAULT_VOICE
@@ -76,27 +94,11 @@ class GeminiTtsRepository(
                 KLog.w(TAG, "Gemini TTS: no API key")
                 return@withContext false
             }
-            // A little direction helps the voice sound like a DJ, not a reader.
-            val directed = "Say in a warm, engaging radio DJ voice: $text"
-            val body = JSONObject()
-                .put("contents", JSONArray().put(
-                    JSONObject().put("parts", JSONArray().put(
-                        JSONObject().put("text", directed)
-                    ))
-                ))
-                .put("generationConfig", JSONObject()
-                    .put("responseModalities", JSONArray().put("AUDIO"))
-                    .put("speechConfig", JSONObject()
-                        .put("voiceConfig", JSONObject()
-                            .put("prebuiltVoiceConfig", JSONObject()
-                                .put("voiceName", voiceName)
-                            )
-                        )
-                    )
-                )
-                .toString()
             // Try TTS models in order; the 2.5 preview may be retired.
             for (model in orderedModels()) {
+                // Per model: the newer voices speak their whole text, so the
+                // DJ direction that suits the older ones would be read out.
+                val body = speechRequestBody(djSpeechPrompt(model, text), voiceName)
                 try {
                     val request = Request.Builder()
                         .url("$TTS_URL_BASE/$model:generateContent")

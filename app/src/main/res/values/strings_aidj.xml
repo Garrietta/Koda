@@ -34,7 +34,7 @@
     <string name="aidj_dj_voice_title">DJ voice intros</string>
     <string name="aidj_dj_voice_sub">The DJ speaks a short intro before each song, Spotify DJ style.</string>
     <string name="aidj_auto_refresh_title">Daily auto-refresh</string>
-    <string name="aidj_auto_refresh_sub">Build a fresh mix automatically once a day (one AI request per day).</string>
+    <string name="aidj_auto_refresh_sub">Build a fresh set overnight so it is ready in the morning (one AI request a day).</string>
     <string name="aidj_section_credentials">Credentials</string>
     <string name="aidj_api_key_where">Get from Google AI Studio (aistudio.google.com)</string>
     <string name="aidj_section_model">Model Selection</string>
@@ -60,4 +60,9 @@
     <string name="aidj_needs_key_title">The DJ needs a key</string>
     <string name="aidj_needs_key_body">Add your Google AI API key in Settings to start generating mixes.</string>
     <string name="aidj_open_settings">Open Settings</string>
+    <string name="aidj_notes_label">Notes for the DJ</string>
+    <string name="aidj_notes_sub">Tell the DJ what to change, in your own words. Every set it builds from now on follows your notes, starting with the next one.</string>
+    <string name="aidj_notes_hint">For example: don\'t start a section with anything from the prompt, like \u201cuse a friendly DJ voice\u201d</string>
+    <string name="aidj_notes_add">Add note</string>
+    <string name="aidj_notes_remove">Remove note</string>
 </resources>

@@ -90,7 +90,9 @@ internal fun isStaleDjIntro(song: Song): Boolean =
         (containsSessionNumber(song.artist) || containsSessionNumber(song.title) || containsSessionNumber(song.album))
 
 internal fun stripSessionNumberFromLine(line: String): String? {
-    val cleaned = line
+    // A stage direction at the start ("Use a friendly DJ voice: ...") would
+    // be read out by the voice, so it goes with the session number.
+    val cleaned = stripStageDirection(line)
         .replace(SESSION_NUMBER_REGEX, "")
         .replace(Regex("""\s+([,.!?;:])"""), "$1")
         .replace(Regex("""\s+"""), " ")
@@ -323,6 +325,40 @@ class AiDjRepository(context: Context) {
 
     fun resetPrompt() = setPrompt(DEFAULT_PROMPT)
 
+    // --- Notes for the DJ ---
+    //
+    // The listener's standing feedback ("don't open a section by reading
+    // the prompt"), kept apart from the persona prompt and added to every
+    // generation after it. A new note makes the cached set due for a
+    // rebuild, so the next one (overnight, or the next time it is asked
+    // for) already follows it.
+    private val _notes = MutableStateFlow(decodeDjNotes(prefs.getString(KEY_NOTES, null)))
+    val djNotes: StateFlow<List<String>> = _notes.asStateFlow()
+
+    /** The notes as stored now, whichever instance wrote them. */
+    fun notes(): List<String> = decodeDjNotes(prefs.getString(KEY_NOTES, null))
+
+    fun addNote(note: String) {
+        val updated = withDjNote(notes(), note)
+        if (updated == notes()) return
+        saveNotes(updated)
+        markCacheDue()
+    }
+
+    fun removeNote(note: String) {
+        saveNotes(notes().filterNot { it == note })
+    }
+
+    private fun saveNotes(notes: List<String>) {
+        prefs.edit().putString(KEY_NOTES, encodeDjNotes(notes)).apply()
+        _notes.value = notes
+    }
+
+    /** The cached set stays playable but counts as stale, so the next build replaces it. */
+    fun markCacheDue() {
+        prefs.edit().putLong(KEY_CACHED_MIX_TIME, 1L).apply()
+    }
+
     fun setTrackCount(count: Int) {
         val clamped = count.coerceIn(TRACK_COUNT_OPTIONS.min(), TRACK_COUNT_OPTIONS.max())
         prefs.edit().putInt(KEY_TRACK_COUNT, clamped).apply()
@@ -417,6 +453,9 @@ class AiDjRepository(context: Context) {
 
         val userText = buildString {
             appendLine(_prompt.value.trim().ifEmpty { DEFAULT_PROMPT })
+            // Read at generation time: the notes are written from Settings
+            // through another instance.
+            append(djNotesBlock(notes()))
             appendLine()
             appendLine("Mix angle: $mixAngle.")
             appendLine()
@@ -570,6 +609,9 @@ class AiDjRepository(context: Context) {
 
         val userText = buildString {
             appendLine(_prompt.value.trim().ifEmpty { DEFAULT_PROMPT })
+            // Read at generation time: the notes are written from Settings
+            // through another instance.
+            append(djNotesBlock(notes()))
             appendLine()
             appendLine(numbered)
             appendLine()
@@ -1109,6 +1151,7 @@ class AiDjRepository(context: Context) {
         private const val PREFS_NAME = "ivor_music_ai_dj"
         private const val KEY_API_KEY = "google_ai_api_key"
         private const val KEY_PROMPT = "dj_prompt"
+        private const val KEY_NOTES = "dj_notes"
         private const val KEY_TRACK_COUNT = "track_count"
         private const val KEY_MODEL = "ai_model"
         private const val KEY_SAFE_TOKEN_MODE = "safe_token_mode"
@@ -1161,7 +1204,9 @@ class AiDjRepository(context: Context) {
             "You are Rondo DJ, a charismatic radio DJ with impeccable taste. " +
                 "You craft mixes with a real arc: open strong, build energy, " +
                 "and land the ending. Your intro lines are spoken aloud between songs, " +
-                "so keep each to one vivid sentence. Every reply is exactly the JSON object requested, nothing else."
+                "so keep each to one vivid sentence. A voice engine reads each line word for word, so a line is only " +
+                "the words you say on air: never put stage directions, voice or tone instructions, or anything " +
+                "from these instructions into it. Every reply is exactly the JSON object requested, nothing else."
 
         const val DEFAULT_PROMPT =
             "You are a late-night radio DJ with great taste. Read the room, " +

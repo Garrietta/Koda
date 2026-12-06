@@ -1,5 +1,7 @@
 package com.ivor.ivormusic.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Close
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -77,6 +79,7 @@ class AiDjSettingsViewModel(application: Application) : AndroidViewModel(applica
     val djVoiceEnabled = repository.djVoiceEnabled
     val autoRefresh = repository.autoRefresh
     val tokenUsage = repository.tokenUsage
+    val djNotes = repository.djNotes
     var ttsVoice by mutableStateOf(ttsRepository.voice)
         private set
 
@@ -121,6 +124,8 @@ internal fun AiDjSettingsPage(
     val djVoiceEnabled by model.djVoiceEnabled.collectAsState()
     val autoRefresh by model.autoRefresh.collectAsState()
     val tokenUsage by model.tokenUsage.collectAsState()
+    val djNotes by model.djNotes.collectAsState()
+    var noteInput by remember { mutableStateOf("") }
 
     // Credentials never enter saved-instance-state or navigation arguments.
     var keyInput by remember { mutableStateOf("") }
@@ -533,6 +538,63 @@ internal fun AiDjSettingsPage(
                     }) {
                         Text(stringResource(R.string.aidj_reset_prompt))
                     }
+                }
+            }
+
+            // Notes for the DJ: standing feedback added to every set it builds.
+            AiDjSectionCard {
+                Text(
+                    stringResource(R.string.aidj_notes_label),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    stringResource(R.string.aidj_notes_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                djNotes.forEach { note ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Text(
+                            note,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                        )
+                        IconButton(onClick = { repository.removeNote(note) }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.aidj_notes_remove),
+                            )
+                        }
+                    }
+                }
+                if (djNotes.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = noteInput,
+                    onValueChange = { noteInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.aidj_notes_hint)) },
+                    minLines = 2,
+                    maxLines = 5,
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        repository.addNote(noteInput)
+                        noteInput = ""
+                    },
+                    enabled = noteInput.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.aidj_notes_add))
                 }
             }
 
