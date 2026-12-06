@@ -93,6 +93,9 @@ private const val STEP_TICK_GAP_MILLIS = 40L
 /** Further than this from their step, in steps, the blocks are still visibly moving and a touch catches them. */
 private const val STEP_CATCH = 0.03f
 
+/** How far a finger pulls down past the first step, in steps, for letting go to open the search. */
+private const val STEP_PULL_OPEN = 0.3f
+
 /** How close, in steps, a settle comes before it lands; under a pixel on any phone. */
 private const val STEP_SETTLED = 0.001f
 
@@ -135,6 +138,17 @@ class HomeSteps {
 
     /** Where the blocks are drawn. */
     val shown: Float get() = if (held) fingerAt else position.value
+
+    /**
+     * How far a finger has pulled down past the first step, 0 to 1: at 1,
+     * letting go opens what [onPullOpen] opens (Home's search page, which
+     * previews its opening as the pull goes).
+     */
+    var pull by mutableFloatStateOf(0f)
+        internal set
+
+    /** Opens what a pull past the first step opens, given how far the pull went; null when nothing does. */
+    var onPullOpen: ((Float) -> Unit)? = null
 
     /** The owner's instructions, newest first; one waiting is enough. */
     internal val events = Channel<StepEvent>(Channel.CONFLATED)
@@ -231,6 +245,7 @@ internal fun BlockSteps(
         while (steps.events.tryReceive().isSuccess) Unit
         steps.fingerDown = false
         steps.held = false
+        steps.pull = 0f
         if (steps.position.value != steps.target.toFloat()) steps.position.snapTo(steps.target.toFloat())
         steps.events.receiveAsFlow().collectLatest { event ->
             // The finger has the blocks; its release decides where they go.
@@ -267,6 +282,11 @@ internal fun BlockSteps(
             }
         }
     }
+    // A firmer bump the moment a pull down past the first step is far enough
+    // to open the search on letting go, and nothing when it is taken back.
+    LaunchedEffect(steps) {
+        snapshotFlow { steps.pull >= 1f }.drop(1).collect { ready -> if (ready) haptics.threshold() }
+    }
     var stepPx by remember { mutableFloatStateOf(1f) }
     // Where the finger would have the blocks if there were no ends, in steps.
     var raw by remember { mutableFloatStateOf(0f) }
@@ -286,6 +306,7 @@ internal fun BlockSteps(
         if (!steps.fingerDown) grab()
         raw -= delta / stepPx
         steps.fingerAt = stepEdge(raw, steps.lastStep)
+        steps.pull = if (raw < 0f && steps.onPullOpen != null) (-raw / STEP_PULL_OPEN).coerceIn(0f, 1f) else 0f
     }
     Layout(
         content = { for (i in 0 until count) block(i) { if (endsWithBar && i == count - 1) steps.morph else 0f } },
@@ -301,6 +322,9 @@ internal fun BlockSteps(
                 onDragStopped = { velocity ->
                     if (steps.fingerDown) {
                         steps.fingerDown = false
+                        val pulled = steps.pull
+                        steps.pull = 0f
+                        if (pulled >= 1f) steps.onPullOpen?.invoke(pulled)
                         val last = steps.lastStep
                         // Onward is up the screen.
                         val speed = -velocity / stepPx

@@ -102,6 +102,12 @@ internal class HomeSearchState {
     /** Where Home's own field sits, in the window, so the page's field can rise from there. */
     var fieldTop by mutableStateOf(0f)
 
+    /** The page is on screen at all, opening, open or previewed by a pull: Home's own pill stands aside. */
+    var peek by mutableStateOf(false)
+
+    /** How far open the page already looked when it was opened (by a pull that previewed it), so it carries on from there. */
+    var openFrom = 0f
+
     val active: Boolean get() = query.isNotBlank()
 
     fun close() {
@@ -222,7 +228,7 @@ internal fun HomeSearchField(state: HomeSearchState, modifier: Modifier = Modifi
     Box(
         modifier
             .onGloballyPositioned { state.fieldTop = it.positionInWindow().y }
-            .graphicsLayer { alpha = if (state.open) 0f else 1f },
+            .graphicsLayer { alpha = if (state.open || state.peek) 0f else 1f },
     ) {
         SearchPill(
             progress = { 0f },
@@ -333,6 +339,9 @@ private fun SearchPill(
     }
 }
 
+/** How much of the opening a full pull down on Home previews before it is let go. */
+internal const val SEARCH_PULL_PREVIEW = 0.3f
+
 /** The search page's spring: a little give at the top, Material 3 Expressive's way. */
 private val SEARCH_PAGE_SPRING = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
 
@@ -361,14 +370,21 @@ internal fun HomeSearchPage(
     onOpenPage: (HomePage) -> Unit,
     followedFeeds: List<String>,
     onFollowPodcast: (com.ivor.ivormusic.data.PodcastDirectoryShow) -> Unit,
+    /** How far a pull down on Home has gone, 0 to 1; the page previews its opening by that much. */
+    pull: () -> Float = { 0f },
 ) {
     val progress = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(state.open) {
+        if (state.open && state.openFrom > progress.value) progress.snapTo(state.openFrom)
+        state.openFrom = 0f
         progress.animateTo(if (state.open) 1f else 0f, SEARCH_PAGE_SPRING)
     }
+    // How open the page is drawn: its own spring, or a pull's preview.
+    val shown: () -> Float = { maxOf(progress.value, pull() * SEARCH_PULL_PREVIEW) }
     // Read through a derived state, so the page does not recompose on every
     // frame of its spring, only when it comes and goes.
-    val visible by remember { androidx.compose.runtime.derivedStateOf { state.open || progress.value > 0f } }
+    val visible by remember { androidx.compose.runtime.derivedStateOf { state.open || shown() > 0f } }
+    androidx.compose.runtime.SideEffect { state.peek = visible }
     if (!visible) return
 
     val scheme = MaterialTheme.colorScheme
@@ -403,11 +419,27 @@ internal fun HomeSearchPage(
                 if (state.open) awaitPointerEventScope { while (true) awaitPointerEvent() }
             },
     ) {
-        // The page comes up behind the pill.
+        // The page grows out of the pill as a tile's page grows out of the
+        // tile: a rounded window from the pill's own rectangle to the whole
+        // screen, with the page's ground and contents seen through it.
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                .graphicsLayer {
+                    val p = shown().coerceIn(0f, 1f)
+                    val inset = 14.dp.toPx() * (1f - p)
+                    val pillTop = state.fieldTop - pageTop
+                    val top = pillTop * (1f - p)
+                    val bottom = (pillTop + SEARCH_FIELD_HEIGHT.toPx()) + (size.height - pillTop - SEARCH_FIELD_HEIGHT.toPx()) * p
+                    val radius = SEARCH_FIELD_HEIGHT.toPx() / 2f * (1f - p)
+                    shape = RevealWindow(inset, top, size.width - inset, bottom, radius)
+                    clip = true
+                },
+        ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = (shown() * 2f).coerceIn(0f, 1f) }
                 .background(scheme.background),
         )
         // What the page holds, rising a little as it fades in under the pill.
@@ -415,9 +447,9 @@ internal fun HomeSearchPage(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val p = ((progress.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                    val p = ((shown() - 0.3f) / 0.7f).coerceIn(0f, 1f)
                     alpha = p
-                    translationY = (1f - progress.value.coerceIn(0f, 1f)) * 48.dp.toPx()
+                    translationY = (1f - shown().coerceIn(0f, 1f)) * 48.dp.toPx()
                 },
             contentPadding = PaddingValues(top = contentTop, bottom = bottomInset + 24.dp),
         ) {
@@ -453,20 +485,21 @@ internal fun HomeSearchPage(
             Modifier
                 .fillMaxWidth()
                 .height(contentTop - 4.dp)
-                .graphicsLayer { alpha = ((progress.value - 0.3f) / 0.7f).coerceIn(0f, 1f) }
+                .graphicsLayer { alpha = ((shown() - 0.3f) / 0.7f).coerceIn(0f, 1f) }
                 .background(scheme.background),
         )
+        }
         // The pill, rising from where it sits on Home to the top.
         Box(
             Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     val from = state.fieldTop - pageTop
-                    translationY = from + (restTop - from) * progress.value
+                    translationY = from + (restTop - from) * shown()
                 },
         ) {
             SearchPill(
-                progress = { progress.value },
+                progress = shown,
                 query = state.query,
                 onQueryChange = { state.query = it },
                 editable = true,
@@ -480,6 +513,25 @@ internal fun HomeSearchPage(
             )
         }
     }
+}
+
+/** A rounded rectangle at a place of its own inside the layer: the search page's growing window. */
+private class RevealWindow(
+    private val left: Float,
+    private val top: Float,
+    private val right: Float,
+    private val bottom: Float,
+    private val radius: Float,
+) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline = androidx.compose.ui.graphics.Outline.Rounded(
+        androidx.compose.ui.geometry.RoundRect(
+            left, top, right, maxOf(bottom, top), androidx.compose.ui.geometry.CornerRadius(radius.coerceAtLeast(0f)),
+        ),
+    )
 }
 
 /** The page before anything is typed: recent searches, places to browse, and what was just played. */

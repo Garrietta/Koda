@@ -822,7 +822,16 @@ fun SpotlightHomeContent(
             onOpenPage = { page -> onOpenPage(page, null) },
             followedFeeds = podcastFeeds.map { it.feedUrl },
             onFollowPodcast = { show -> podcastsViewModel.addFeed(show.feedUrl) },
+            pull = { homeSteps?.pull ?: 0f },
         )
+        // A pull down past Home's first step opens the search, carrying on
+        // from as far as the pull had already opened it.
+        androidx.compose.runtime.SideEffect {
+            homeSteps?.onPullOpen = { pulled ->
+                homeSearch.openFrom = pulled * SEARCH_PULL_PREVIEW
+                homeSearch.open = true
+            }
+        }
 
         val (blockColor, onBlockColor) = pageBlock.colors(MaterialTheme.colorScheme)
         BlockReveal(
