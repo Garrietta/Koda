@@ -40,6 +40,8 @@ class IvorMusicApplication : Application(), ImageLoaderFactory {
         // Podcast feeds refresh silently in the background whether or not
         // the app is opened; this only schedules the job, it never fetches.
         PodcastRefreshWorker.sync(this)
+        // The AI DJ's set is built ahead: nightly, and now if none is ready.
+        com.ivor.ivormusic.work.DjPrebuildWorker.sync(this)
         // App-foreground podcast refresh: the first activity starting means
         // the app came to the foreground. Debounced in the repository to one
         // round per hour, shared with the tab-visible and worker triggers.
