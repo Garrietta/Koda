@@ -35,6 +35,17 @@ class BlockStepMathTest {
     }
 
     @Test
+    fun withRoomBelowTheNextBlockComesUpFromTheScreensFoot() {
+        val rising = stepWindow(1.5f, slot, gap, foot = 760f)!!
+        assertEquals(465f, rising.top, 1e-3f)
+        assertEquals(760f, rising.bottom, 1e-3f)
+        // Still whole and in place in the bottom slot, with the room below free.
+        assertEquals(310f, stepWindow(1f, slot, gap, foot = 760f)!!.top, 1e-3f)
+        // And faded out entirely by the time it leaves the foot.
+        assertEquals(0f, stepFade(2f), 1e-6f)
+    }
+
+    @Test
     fun theWindowsTileTheBoxWithOneGapBetweenThem() {
         var shown = 0f
         while (shown <= 1f) {

@@ -177,6 +177,12 @@ internal fun BlocksHome(
     steps: HomeSteps? = null,
     /** The now-playing bar and the gap above it, which the last block grows over. */
     barReserve: Dp = STEP_BAR + STEP_GAP,
+    /**
+     * Room below the steps, down to the screen's foot (the bar's own spacing
+     * and the system bar): the blocks pass through it behind the bar,
+     * fading, rather than being cut off at the bar's edge.
+     */
+    footRoom: Dp = 0.dp,
     /** Where the tiles record their faces for the pages that open from them; null records none. */
     faces: BlockFaces? = null,
     /**
@@ -239,7 +245,7 @@ internal fun BlocksHome(
             size
                 .block(
                     BlockKind.Dj,
-                    RoundedCornerShape(topStart = Tile, topEnd = Tile, bottomEnd = Tile, bottomStart = Tight),
+                    RoundedCornerShape(Tile),
                     djFill,
                     // Home's one bright thing: the DJ glows from its meter toward
                     // the hue beside its own, with grain over it.
@@ -755,6 +761,7 @@ internal fun BlocksHome(
                 count = blocks.size,
                 endsWithBar = nowPlaying != null,
                 barReserve = barReserve,
+                footRoom = footRoom,
                 modifier = Modifier.padding(horizontal = 14.dp),
             ) { index, morph -> blocks.getOrNull(index)?.invoke(morph) }
         } else {

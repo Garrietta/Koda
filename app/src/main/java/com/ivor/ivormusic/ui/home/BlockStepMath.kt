@@ -15,9 +15,8 @@ import kotlin.math.roundToInt
  * first two blocks in view, 1 the next pair, and so on.
  */
 
-/** How much a block closing into the top fades back by the time it is gone, and how faint one opening at the foot begins. */
+/** How much a block closing into the top fades back by the time it is gone. */
 private const val STEP_FADE_OUT = 0.6f
-private const val STEP_FADE_IN = 0.45f
 
 /**
  * Past either end the blocks still follow the finger, but give less the
@@ -70,25 +69,30 @@ internal data class StepWindow(val top: Float, val bottom: Float) {
  *
  * Going up out of the top slot its window closes into the top edge; between
  * the slots it is whole and moves; coming into the bottom slot its window
- * opens up from the foot, its top edge following the block above at one
- * gap's distance. At every position the windows in view tile the box.
+ * opens up from [foot] (the box's foot, below the bottom slot when there is
+ * room there behind the bar), its top edge following the block above at
+ * one gap's distance. At every position the windows in view tile the box.
  */
-internal fun stepWindow(at: Float, slot: Float, gap: Float): StepWindow? {
+internal fun stepWindow(at: Float, slot: Float, gap: Float, foot: Float = 2 * slot + gap): StepWindow? {
     val pitch = slot + gap
     val window = when {
         at <= -1f || at >= 2f -> return null
         // Its foot stays one gap above the block rising into the top slot.
         at < 0f -> StepWindow(0f, (1f + at) * pitch - gap)
         at <= 1f -> StepWindow(at * pitch, at * pitch + slot)
-        else -> StepWindow((at - 1f) * pitch + pitch, slot + pitch)
+        else -> StepWindow(at * pitch, maxOf(foot, slot + pitch))
     }
     return window.takeIf { it.height > 0.5f }
 }
 
-/** How opaque a block at [at] is: fading back as it closes into the top, faint as it opens at the foot. */
+/**
+ * How opaque a block at [at] is: fading back as it closes into the top,
+ * and coming up out of nothing from the foot, so a block arrives and leaves
+ * there as a fade rather than at an edge.
+ */
 internal fun stepFade(at: Float): Float = when {
     at < 0f -> 1f - STEP_FADE_OUT * (-at).coerceIn(0f, 1f)
-    at > 1f -> 1f - (1f - STEP_FADE_IN) * (at - 1f).coerceIn(0f, 1f)
+    at > 1f -> 1f - (at - 1f).coerceIn(0f, 1f)
     else -> 1f
 }
 

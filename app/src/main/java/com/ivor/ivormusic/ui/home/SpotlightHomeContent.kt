@@ -734,9 +734,13 @@ fun SpotlightHomeContent(
                             onRecent = onRecentClick,
                             // Down to the bar's lower edge: two blocks and the bar fill
                             // the screen under the search.
+                            // Down to the screen's foot: two blocks and the bar fill
+                            // the room above stepsBottom, and the blocks pass on
+                            // through it behind the bar.
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(top = 4.dp, bottom = stepsBottom),
+                                .padding(top = 4.dp),
+                            footRoom = stepsBottom,
                             onBounds = { kind, bounds -> blockBounds[kind] = bounds },
                             djColors = djColors,
                             djTitle = djTitle,

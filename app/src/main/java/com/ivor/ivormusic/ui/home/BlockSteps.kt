@@ -211,6 +211,8 @@ internal fun BlockSteps(
     endsWithBar: Boolean,
     barReserve: Dp,
     modifier: Modifier = Modifier,
+    /** Room at the box's foot, below the bar, that the blocks pass through behind it as they come and go. */
+    footRoom: Dp = 0.dp,
     block: @Composable (index: Int, morph: () -> Float) -> Unit,
 ) {
     val haptics = rememberKodaHaptics()
@@ -313,7 +315,10 @@ internal fun BlockSteps(
         val bar = if (endsWithBar) barReserve.roundToPx() else 0
         val height = constraints.maxHeight
         val width = constraints.maxWidth
-        val slot = ((height - bar - gap) / 2).coerceAtLeast(1)
+        // The blocks and the bar fill the room above the foot; a block coming
+        // or going passes on through the foot, behind the bar, to the box's end.
+        val above = (height - footRoom.roundToPx()).coerceAtLeast(1)
+        val slot = ((above - bar - gap) / 2).coerceAtLeast(1)
         val pitch = slot + gap
         stepPx = pitch.toFloat()
         val position = steps.shown
@@ -336,17 +341,18 @@ internal fun BlockSteps(
                     val h = (barHeight + (full - barHeight) * m).roundToInt().coerceAtLeast(1)
                     // Swinging past the last step, it rises on with the block above.
                     val past = ((1f - at) * pitch).coerceAtLeast(0f)
-                    val top = ((height - barHeight) + (pitch - (height - barHeight)) * m - past).roundToInt()
+                    val top = ((above - barHeight) + (pitch - (above - barHeight)) * m - past).roundToInt()
                     val placeable = measurable.measure(Constraints.fixed(width, h))
                     placeable.placeWithLayer(0, top, zIndex = 0.5f) {
                         alpha = (m / BAR_BLOCK_FADE_IN).coerceIn(0f, 1f)
                     }
                 } else {
-                    val window = stepWindow(at, slot.toFloat(), gap.toFloat()) ?: return@forEachIndexed
-                    // Laid out whole, its content centred in its window, and
-                    // cut to the window when the window is less than whole.
+                    val window = stepWindow(at, slot.toFloat(), gap.toFloat(), foot = height.toFloat()) ?: return@forEachIndexed
+                    // Laid out whole. In a window narrower than the block its
+                    // content is centred and cut to the window; in one with room
+                    // for it (coming up from the foot) it sits at its own place.
                     val placeable = measurable.measure(Constraints.fixed(width, slot))
-                    val y = (window.top + window.bottom) / 2f - slot / 2f
+                    val y = if (window.height >= slot) window.top else (window.top + window.bottom) / 2f - slot / 2f
                     val whole = window.height >= slot - 0.5f
                     val fade = stepFade(at)
                     placeable.placeWithLayer(0, y.roundToInt()) {
