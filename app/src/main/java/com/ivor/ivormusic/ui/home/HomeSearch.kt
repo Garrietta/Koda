@@ -447,6 +447,15 @@ internal fun HomeSearchPage(
                 )
             }
         }
+        // The page's own ground behind the status bar and the pill, so what
+        // scrolls up passes under them rather than showing round the pill.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(contentTop - 4.dp)
+                .graphicsLayer { alpha = ((progress.value - 0.3f) / 0.7f).coerceIn(0f, 1f) }
+                .background(scheme.background),
+        )
         // The pill, rising from where it sits on Home to the top.
         Box(
             Modifier
