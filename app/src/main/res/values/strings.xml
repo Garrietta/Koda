@@ -2428,4 +2428,8 @@
     <string name="vst_sepia">Sepia</string>
     <string name="vst_edge_glow">Edge glow</string>
     <string name="vst_wobble">Wobble</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_browse">Browse</string>
+    <string name="search_jump_back">Jump back in</string>
+    <string name="search_forget">Remove from recent searches</string>
 </resources>

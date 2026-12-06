@@ -643,7 +643,7 @@ fun SpotlightHomeContent(
             val stepped = maxWidth < WIDE_HOME
             val withPanel = !stepped && nowPlayingPanel != null && homeSteps != null
             androidx.compose.runtime.SideEffect {
-                homeSteps?.landing = stepped && !homeSearch.active && openBlock == null
+                homeSteps?.landing = stepped && !homeSearch.open && openBlock == null
                 homeSteps?.wideLanding = withPanel && openBlock == null
             }
             val topBar: @Composable () -> Unit = {
@@ -680,20 +680,7 @@ fun SpotlightHomeContent(
                     androidx.compose.foundation.layout.Column(Modifier.weight(1f).fillMaxHeight()) {
                         topBar()
                         HomeSearchField(homeSearch, Modifier.padding(top = 4.dp, bottom = 6.dp))
-                        if (homeSearch.active) {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(bottom = 24.dp),
-                            ) {
-                                homeSearchResults(
-                                    homeSearch,
-                                    onPlaySongs = onPlaySongs,
-                                    onSongLongPress = onSongLongPress,
-                                    onOpenPage = { page -> onOpenPage(page, null) },
-                                )
-                            }
-                        } else {
+                        run {
                             BlocksHome(
                                 likedCount = likedSongs.size,
                                 newEpisodes = newEpisodes,
@@ -731,20 +718,7 @@ fun SpotlightHomeContent(
                 ) {
                     topBar()
                     HomeSearchField(homeSearch, Modifier.padding(top = 4.dp, bottom = 6.dp))
-                    if (homeSearch.active) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
-                        ) {
-                            homeSearchResults(
-                                homeSearch,
-                                onPlaySongs = onPlaySongs,
-                                onSongLongPress = onSongLongPress,
-                                onOpenPage = { page -> onOpenPage(page, null) },
-                            )
-                        }
-                    } else {
+                    run {
                         BlocksHome(
                             likedCount = likedSongs.size,
                             newEpisodes = newEpisodes,
@@ -788,19 +762,11 @@ fun SpotlightHomeContent(
                         )
                     }
 
-                    // Search at the top of Home, searching as it is typed into:
-                    // while there is a query, its results take the tiles' place.
+                    // Search at the top of Home: a tap opens the search page over it.
                     item(key = "search") {
                         HomeSearchField(homeSearch, Modifier.padding(top = 4.dp, bottom = 6.dp))
                     }
-                    if (homeSearch.active) {
-                        homeSearchResults(
-                            homeSearch,
-                            onPlaySongs = onPlaySongs,
-                            onSongLongPress = onSongLongPress,
-                            onOpenPage = { page -> onOpenPage(page, null) },
-                        )
-                    } else item(key = "blocks") {
+                    item(key = "blocks") {
                         BlocksHome(
                             likedCount = likedSongs.size,
                             newEpisodes = newEpisodes,
@@ -820,6 +786,32 @@ fun SpotlightHomeContent(
             }
             }
         }
+
+        // The search page rises over Home from its search pill. Pages opened
+        // from it (a result, a place to browse) grow above it, and closing
+        // them comes back to the search.
+        val searchHistory by viewModel.searchHistory.collectAsState()
+        HomeSearchPage(
+            state = homeSearch,
+            topInset = contentPadding.calculateTopPadding(),
+            bottomInset = contentPadding.calculateBottomPadding(),
+            history = searchHistory,
+            onRemember = { viewModel.addToSearchHistory(it) },
+            onForget = { viewModel.removeFromSearchHistory(it) },
+            recent = recentlyPlayed,
+            onRecent = onRecentClick,
+            onBrowse = { kind, bounds ->
+                // Explore is a tab of its own, so the search steps aside for it;
+                // every other place opens as a page over the search.
+                if (kind == BlockKind.Explore) homeSearch.close() else if (bounds != null) blockBounds[kind] = bounds
+                openBlockPage(kind)
+            },
+            onPlaySongs = onPlaySongs,
+            onSongLongPress = onSongLongPress,
+            onOpenPage = { page -> onOpenPage(page, null) },
+            followedFeeds = podcastFeeds.map { it.feedUrl },
+            onFollowPodcast = { show -> podcastsViewModel.addFeed(show.feedUrl) },
+        )
 
         val (blockColor, onBlockColor) = pageBlock.colors(MaterialTheme.colorScheme)
         BlockReveal(

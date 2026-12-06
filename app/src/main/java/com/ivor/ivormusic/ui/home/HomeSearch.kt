@@ -10,6 +10,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import com.ivor.ivormusic.ui.components.pressSpring
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -80,8 +94,20 @@ internal class HomeSearchState {
     var albums by mutableStateOf<List<HomePage>>(emptyList())
     var albumCovers by mutableStateOf<Map<HomePage, Pair<String, String?>>>(emptyMap())
     var playlists by mutableStateOf<List<PlaylistDisplayItem>>(emptyList())
+    var podcasts by mutableStateOf<List<com.ivor.ivormusic.data.PodcastDirectoryShow>>(emptyList())
+
+    /** The search page is open over Home: the field has risen to the top and takes the typing. */
+    var open by mutableStateOf(false)
+
+    /** Where Home's own field sits, in the window, so the page's field can rise from there. */
+    var fieldTop by mutableStateOf(0f)
 
     val active: Boolean get() = query.isNotBlank()
+
+    fun close() {
+        open = false
+        query = ""
+    }
 }
 
 /** How long typing has to pause before YouTube Music is asked. */
@@ -103,7 +129,7 @@ internal fun rememberHomeSearch(
     LaunchedEffect(query, library, playlists) {
         if (query.isBlank()) {
             state.songs = emptyList(); state.artists = emptyList(); state.albums = emptyList()
-            state.playlists = emptyList(); state.loading = false
+            state.playlists = emptyList(); state.podcasts = emptyList(); state.loading = false
             return@LaunchedEffect
         }
         val local = librarySearch(query, library, playlists)
@@ -119,7 +145,18 @@ internal fun rememberHomeSearch(
             val artists = async { viewModel.searchArtists(query) }
             val albums = async { viewModel.searchAlbums(query) }
             val lists = async { viewModel.searchPlaylists(query) }
-            RemoteResults(songs.await(), artists.await(), albums.await(), lists.await())
+            // Shows from Apple Podcasts, followed by their RSS feeds.
+            val shows = async {
+                try {
+                    com.ivor.ivormusic.data.ApplePodcastSearch.search(query).take(SEARCH_SHELF)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    com.ivor.ivormusic.util.KLog.w("HomeSearch", "Podcast search failed", e)
+                    emptyList()
+                }
+            }
+            RemoteResults(songs.await(), artists.await(), albums.await(), lists.await(), shows.await())
         }
         if (state.query.trim() != query) return@LaunchedEffect
         state.songs = (local.songs + remote.songs).distinctBy { it.id }.take(SEARCH_SONGS)
@@ -133,6 +170,7 @@ internal fun rememberHomeSearch(
             remoteAlbums.associate { HomePage.Playlist(it) to ((it.thumbnailUrl ?: "") to it.uploaderName) }
         val knownLists = local.playlists.mapTo(HashSet()) { it.id }
         state.playlists = (local.playlists + remote.playlists.filter { it.id !in knownLists }).take(SEARCH_SHELF)
+        state.podcasts = remote.podcasts
         state.loading = false
     }
     return state
@@ -143,6 +181,7 @@ private class RemoteResults(
     val artists: List<ArtistItem>,
     val albums: List<PlaylistDisplayItem>,
     val playlists: List<PlaylistDisplayItem>,
+    val podcasts: List<com.ivor.ivormusic.data.PodcastDirectoryShow>,
 )
 
 /** What the library itself holds that matches a query, before anything is asked of the network. */
@@ -169,35 +208,100 @@ internal fun librarySearch(query: String, library: List<Song>, playlists: List<P
     return LocalResults(songs, artists, albums, lists)
 }
 
+/** The search pill's height, on Home and at the top of the search page alike. */
+private val SEARCH_FIELD_HEIGHT = 64.dp
+
 /**
  * The search field at the top of Home, a pill with the search badge in
- * it. Typing searches at once; the cross clears it and the tiles return.
+ * it. A tap opens the search page: the pill rises from here to the top of
+ * the screen and takes the typing ([HomeSearchPage]); while it is open
+ * this one stands aside, invisible, keeping its place.
  */
 @Composable
 internal fun HomeSearchField(state: HomeSearchState, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .onGloballyPositioned { state.fieldTop = it.positionInWindow().y }
+            .graphicsLayer { alpha = if (state.open) 0f else 1f },
+    ) {
+        SearchPill(
+            progress = { 0f },
+            query = "",
+            onQueryChange = {},
+            editable = false,
+            onBack = {},
+            onClear = {},
+            modifier = Modifier.clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClickLabel = stringResource(R.string.search_hint),
+                role = Role.Button,
+            ) { state.open = true },
+        )
+    }
+}
+
+/**
+ * The pill itself: the badge, then the hint or the query. On the search
+ * page the badge turns into a back arrow as the pill rises ([progress] 0
+ * on Home, 1 at the top).
+ */
+@Composable
+private fun SearchPill(
+    progress: () -> Float,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    editable: Boolean,
+    onBack: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    onSubmit: () -> Unit = {},
+) {
     val scheme = MaterialTheme.colorScheme
     val (badge, onBadge) = BlockKind.Explore.colors(scheme)
-    val focus = LocalFocusManager.current
-    androidx.activity.compose.BackHandler(enabled = state.active) {
-        state.query = ""
-        focus.clearFocus()
-    }
     Row(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
-            .height(64.dp)
+            .height(SEARCH_FIELD_HEIGHT)
             .clip(CircleShape)
             .background(scheme.surfaceContainer)
             .padding(start = 10.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(badge), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Search, contentDescription = null, tint = onBadge, modifier = Modifier.size(24.dp))
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(badge)
+                .then(if (editable) Modifier.clickable(onClickLabel = stringResource(R.string.action_back), role = Role.Button, onClick = onBack) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Search,
+                contentDescription = null,
+                tint = onBadge,
+                modifier = Modifier.size(24.dp).graphicsLayer {
+                    val p = progress().coerceIn(0f, 1f)
+                    alpha = 1f - p
+                    rotationZ = -90f * p
+                },
+            )
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = if (editable) stringResource(R.string.action_back) else null,
+                tint = onBadge,
+                modifier = Modifier.size(24.dp).graphicsLayer {
+                    val p = progress().coerceIn(0f, 1f)
+                    alpha = p
+                    rotationZ = 90f * (1f - p)
+                },
+            )
         }
         Spacer(Modifier.width(14.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (state.query.isEmpty()) {
+            if (query.isEmpty()) {
                 Text(
                     stringResource(R.string.search_hint),
                     style = MaterialTheme.typography.titleSmall,
@@ -206,28 +310,325 @@ internal fun HomeSearchField(state: HomeSearchState, modifier: Modifier = Modifi
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            BasicTextField(
-                value = state.query,
-                onValueChange = { state.query = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.titleSmall.copy(color = scheme.onSurface),
-                cursorBrush = SolidColor(scheme.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (editable) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.titleSmall.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+                )
+            }
         }
-        if (state.active) {
-            IconButton(onClick = { state.query = ""; focus.clearFocus() }) {
+        if (editable && query.isNotEmpty()) {
+            IconButton(onClick = onClear) {
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_clear))
             }
         }
     }
 }
 
+/** The search page's spring: a little give at the top, Material 3 Expressive's way. */
+private val SEARCH_PAGE_SPRING = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
+
 /**
- * The results, in place of the tiles: songs to play, then artists,
- * albums and playlists to open as pages over Home.
+ * The search page, over Home. Opening it, Home's pill rises to the top
+ * of the screen on a spring while the page comes up behind it; with
+ * nothing typed it is a place to start (recent searches, places to
+ * browse, what was just played), and as soon as something is typed live
+ * results take its place, changing with every letter. Back, or the arrow
+ * the badge turned into, closes it and the pill settles back into Home.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@Composable
+internal fun HomeSearchPage(
+    state: HomeSearchState,
+    topInset: androidx.compose.ui.unit.Dp,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    history: List<String>,
+    onRemember: (String) -> Unit,
+    onForget: (String) -> Unit,
+    recent: List<Song>,
+    onRecent: (Song) -> Unit,
+    onBrowse: (BlockKind, androidx.compose.ui.geometry.Rect?) -> Unit,
+    onPlaySongs: (List<Song>, Song?) -> Unit,
+    onSongLongPress: ((Song) -> Unit)?,
+    onOpenPage: (HomePage) -> Unit,
+    followedFeeds: List<String>,
+    onFollowPodcast: (com.ivor.ivormusic.data.PodcastDirectoryShow) -> Unit,
+) {
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(state.open) {
+        progress.animateTo(if (state.open) 1f else 0f, SEARCH_PAGE_SPRING)
+    }
+    // Read through a derived state, so the page does not recompose on every
+    // frame of its spring, only when it comes and goes.
+    val visible by remember { androidx.compose.runtime.derivedStateOf { state.open || progress.value > 0f } }
+    if (!visible) return
+
+    val scheme = MaterialTheme.colorScheme
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var pageTop by remember { mutableStateOf(0f) }
+    fun close() {
+        if (state.query.isNotBlank()) onRemember(state.query.trim())
+        focusManager.clearFocus()
+        keyboard?.hide()
+        state.close()
+    }
+    androidx.activity.compose.BackHandler(enabled = state.open) { close() }
+    LaunchedEffect(state.open) {
+        if (state.open) {
+            // Once the pill is on its way up, so the keyboard rises with it.
+            delay(60)
+            runCatching { focus.requestFocus() }
+        }
+    }
+
+    val restTop = with(density) { (topInset + 8.dp).toPx() }
+    val contentTop = topInset + 8.dp + SEARCH_FIELD_HEIGHT + 12.dp
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { pageTop = it.positionInWindow().y }
+            // Nothing under the page takes a touch while it is up.
+            .pointerInput(state.open) {
+                if (state.open) awaitPointerEventScope { while (true) awaitPointerEvent() }
+            },
+    ) {
+        // The page comes up behind the pill.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                .background(scheme.background),
+        )
+        // What the page holds, rising a little as it fades in under the pill.
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = ((progress.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                    alpha = p
+                    translationY = (1f - progress.value.coerceIn(0f, 1f)) * 48.dp.toPx()
+                },
+            contentPadding = PaddingValues(top = contentTop, bottom = bottomInset + 24.dp),
+        ) {
+            if (state.active) {
+                homeSearchResults(
+                    state,
+                    onPlaySongs = { list, song ->
+                        onRemember(state.query.trim())
+                        onPlaySongs(list, song)
+                    },
+                    onSongLongPress = onSongLongPress,
+                    onOpenPage = { page ->
+                        onRemember(state.query.trim())
+                        onOpenPage(page)
+                    },
+                    followedFeeds = followedFeeds,
+                    onFollowPodcast = onFollowPodcast,
+                )
+            } else {
+                searchStart(
+                    history = history,
+                    onPick = { state.query = it },
+                    onForget = onForget,
+                    recent = recent,
+                    onRecent = onRecent,
+                    onBrowse = onBrowse,
+                )
+            }
+        }
+        // The pill, rising from where it sits on Home to the top.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val from = state.fieldTop - pageTop
+                    translationY = from + (restTop - from) * progress.value
+                },
+        ) {
+            SearchPill(
+                progress = { progress.value },
+                query = state.query,
+                onQueryChange = { state.query = it },
+                editable = true,
+                onBack = ::close,
+                onClear = { state.query = "" },
+                focusRequester = focus,
+                onSubmit = {
+                    if (state.query.isNotBlank()) onRemember(state.query.trim())
+                    keyboard?.hide()
+                },
+            )
+        }
+    }
+}
+
+/** The page before anything is typed: recent searches, places to browse, and what was just played. */
+@OptIn(ExperimentalFoundationApi::class)
+private fun LazyListScope.searchStart(
+    history: List<String>,
+    onPick: (String) -> Unit,
+    onForget: (String) -> Unit,
+    recent: List<Song>,
+    onRecent: (Song) -> Unit,
+    onBrowse: (BlockKind, androidx.compose.ui.geometry.Rect?) -> Unit,
+) {
+    if (history.isNotEmpty()) {
+        item(key = "start-history-header") { SpotlightSectionHeader(title = stringResource(R.string.search_recent)) }
+        items(history.take(6), key = { "start-history-$it" }) { query ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .animateItem()
+                    .clickable(onClickLabel = query, role = Role.Button) { onPick(query) }
+                    .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    query,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { onForget(query) }) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.search_forget),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+    item(key = "start-browse-header") { SpotlightSectionHeader(title = stringResource(R.string.search_browse)) }
+    item(key = "start-browse") {
+        val scheme = MaterialTheme.colorScheme
+        val tiles = SMALL_BLOCKS.map { it.kind to it } +
+            listOf(BlockKind.Episodes to SmallBlock(BlockKind.Episodes, Icons.Rounded.Podcasts, R.string.filter_podcasts, CircleShape))
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            tiles.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { (kind, tile) ->
+                        val (container, onContainer) = kind.colors(scheme)
+                        var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .height(72.dp)
+                                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                                .pressSpring(press)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(container)
+                                .clickable(
+                                    interactionSource = press,
+                                    indication = androidx.compose.foundation.LocalIndication.current,
+                                    role = Role.Button,
+                                ) { onBrowse(kind, bounds) }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(tile.icon, contentDescription = null, tint = onContainer, modifier = Modifier.size(26.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                stringResource(tile.label),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = onContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    if (recent.isNotEmpty()) {
+        item(key = "start-recent-header") { SpotlightSectionHeader(title = stringResource(R.string.search_jump_back)) }
+        item(key = "start-recent") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(recent.take(12), key = { "start-recent-${it.id}" }) { song ->
+                    ResultCell(song.title, song.artist, song.thumbnailUrl, RoundedCornerShape(28.dp), Icons.Rounded.Album) {
+                        onRecent(song)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A show found by search: its cover, its name and publisher, and Follow (or Following). */
+@Composable
+private fun PodcastResultCell(show: com.ivor.ivormusic.data.PodcastDirectoryShow, followed: Boolean, onFollow: () -> Unit) {
+    Column(
+        Modifier
+            .width(132.dp)
+            .clickable(enabled = !followed, onClickLabel = stringResource(R.string.podcast_find_follow), role = Role.Button, onClick = onFollow),
+    ) {
+        Box(Modifier.size(132.dp).clip(RoundedCornerShape(28.dp))) {
+            com.ivor.ivormusic.ui.components.VideoThumbnail(
+                thumbnailUrl = show.artworkUrl,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+                showProgress = false,
+                emptyIcon = Icons.Rounded.Podcasts,
+                placeholderColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (followed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (followed) Icons.Rounded.Check else Icons.Rounded.Add,
+                    contentDescription = stringResource(if (followed) R.string.podcast_find_following else R.string.podcast_find_follow),
+                    tint = if (followed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Text(show.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(
+            show.author.ifBlank { stringResource(R.string.filter_podcasts) },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * The results on the search page: songs to play, then artists, albums and
+ * playlists to open as pages over Home, then podcasts to follow.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 internal fun LazyListScope.homeSearchResults(
@@ -235,6 +636,8 @@ internal fun LazyListScope.homeSearchResults(
     onPlaySongs: (List<Song>, Song?) -> Unit,
     onSongLongPress: ((Song) -> Unit)?,
     onOpenPage: (HomePage) -> Unit,
+    followedFeeds: List<String> = emptyList(),
+    onFollowPodcast: (com.ivor.ivormusic.data.PodcastDirectoryShow) -> Unit = {},
 ) {
     if (state.songs.isNotEmpty()) {
         item(key = "search-songs-header") { SpotlightSectionHeader(title = stringResource(R.string.cat_songs)) }
@@ -311,11 +714,22 @@ internal fun LazyListScope.homeSearchResults(
             }
         }
     }
+    if (state.podcasts.isNotEmpty()) {
+        item(key = "search-podcasts-header") { SpotlightSectionHeader(title = stringResource(R.string.filter_podcasts)) }
+        item(key = "search-podcasts") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(state.podcasts, key = { it.id }) { show ->
+                    val followed = followedFeeds.any { com.ivor.ivormusic.data.sameFeed(it, show.feedUrl) }
+                    PodcastResultCell(show, followed) { onFollowPodcast(show) }
+                }
+            }
+        }
+    }
     if (state.loading) {
         item(key = "search-loading") {
             Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
         }
-    } else if (state.songs.isEmpty() && state.artists.isEmpty() && state.albums.isEmpty() && state.playlists.isEmpty()) {
+    } else if (state.songs.isEmpty() && state.artists.isEmpty() && state.albums.isEmpty() && state.playlists.isEmpty() && state.podcasts.isEmpty()) {
         item(key = "search-empty") {
             Text(
                 stringResource(R.string.search_no_results),

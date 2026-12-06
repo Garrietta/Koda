@@ -885,9 +885,9 @@ private val COVER_SHAPES: List<Shape> = listOf(
 private val LeafBadge = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
 private val SquareBadge = RoundedCornerShape(16.dp)
 
-private class SmallBlock(val kind: BlockKind, val icon: ImageVector, val label: Int, val badgeShape: Shape)
+internal class SmallBlock(val kind: BlockKind, val icon: ImageVector, val label: Int, val badgeShape: Shape)
 
-private val SMALL_BLOCKS = listOf(
+internal val SMALL_BLOCKS = listOf(
     SmallBlock(BlockKind.Playlists, Icons.AutoMirrored.Rounded.QueueMusic, R.string.filter_playlists, SquareBadge),
     SmallBlock(BlockKind.Artists, Icons.Rounded.Person, R.string.section_artists, CircleShape),
     SmallBlock(BlockKind.Albums, Icons.Rounded.Album, R.string.section_albums, LeafBadge),
