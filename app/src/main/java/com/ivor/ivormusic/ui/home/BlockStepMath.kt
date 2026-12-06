@@ -23,8 +23,8 @@ private const val STEP_FADE_OUT = 0.6f
  * further it goes: at first at this share of its travel, never more than
  * [STEP_EDGE_MOST] of a step, like a list pulled past its end.
  */
-private const val STEP_EDGE_GIVE = 0.45f
-internal const val STEP_EDGE_MOST = 0.16f
+private const val STEP_EDGE_GIVE = 0.6f
+internal const val STEP_EDGE_MOST = 0.22f
 
 /** A release faster than this, in steps a second, goes on to the next step in its direction however short the swipe was. */
 internal const val STEP_FLICK = 1.2f

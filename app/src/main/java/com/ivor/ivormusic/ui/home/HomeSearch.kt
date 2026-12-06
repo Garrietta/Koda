@@ -60,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -105,8 +106,8 @@ internal class HomeSearchState {
     /** The page is on screen at all, opening, open or previewed by a pull: Home's own pill stands aside. */
     var peek by mutableStateOf(false)
 
-    /** How far open the page already looked when it was opened (by a pull that previewed it), so it carries on from there. */
-    var openFrom = 0f
+    /** How far the pill was stretched down, in pixels, when a pull opened the page, so the opening grows on from there. */
+    var openStretch = 0f
 
     val active: Boolean get() = query.isNotBlank()
 
@@ -339,9 +340,6 @@ private fun SearchPill(
     }
 }
 
-/** How much of the opening a full pull down on Home previews before it is let go. */
-internal const val SEARCH_PULL_PREVIEW = 0.3f
-
 /** The search page's spring: a little give at the top, Material 3 Expressive's way. */
 private val SEARCH_PAGE_SPRING = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
 
@@ -370,20 +368,28 @@ internal fun HomeSearchPage(
     onOpenPage: (HomePage) -> Unit,
     followedFeeds: List<String>,
     onFollowPodcast: (com.ivor.ivormusic.data.PodcastDirectoryShow) -> Unit,
-    /** How far a pull down on Home has gone, 0 to 1; the page previews its opening by that much. */
-    pull: () -> Float = { 0f },
+    /**
+     * How far, in pixels, a pull down on Home has stretched the pill: its
+     * container drops into the room the pulled blocks leave, like a tile
+     * being drawn down into its page.
+     */
+    stretch: () -> Float = { 0f },
 ) {
     val progress = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(state.open) {
-        if (state.open && state.openFrom > progress.value) progress.snapTo(state.openFrom)
-        state.openFrom = 0f
         progress.animateTo(if (state.open) 1f else 0f, SEARCH_PAGE_SPRING)
+        if (!state.open) state.openStretch = 0f
     }
-    // How open the page is drawn: its own spring, or a pull's preview.
-    val shown: () -> Float = { maxOf(progress.value, pull() * SEARCH_PULL_PREVIEW) }
+    val shown: () -> Float = { progress.value }
+    // How far below the pill its container reaches: under a pull, the pull's
+    // stretch; while opening from one, that stretch carried into the growth.
+    val drop: () -> Float = {
+        if (state.open || progress.value > 0f) state.openStretch * (1f - progress.value.coerceIn(0f, 1f))
+        else stretch()
+    }
     // Read through a derived state, so the page does not recompose on every
     // frame of its spring, only when it comes and goes.
-    val visible by remember { androidx.compose.runtime.derivedStateOf { state.open || shown() > 0f } }
+    val visible by remember { androidx.compose.runtime.derivedStateOf { state.open || progress.value > 0f || drop() > 0.5f } }
     androidx.compose.runtime.SideEffect { state.peek = visible }
     if (!visible) return
 
@@ -430,17 +436,21 @@ internal fun HomeSearchPage(
                     val inset = 14.dp.toPx() * (1f - p)
                     val pillTop = state.fieldTop - pageTop
                     val top = pillTop * (1f - p)
-                    val bottom = (pillTop + SEARCH_FIELD_HEIGHT.toPx()) + (size.height - pillTop - SEARCH_FIELD_HEIGHT.toPx()) * p
+                    val from = pillTop + SEARCH_FIELD_HEIGHT.toPx() + drop()
+                    val bottom = from + (size.height - from) * p
                     val radius = SEARCH_FIELD_HEIGHT.toPx() / 2f * (1f - p)
                     shape = SearchRevealWindow(inset, top, size.width - inset, bottom, radius)
                     clip = true
                 },
         ) {
+        // The pill's own color while it is a pill being drawn down, the
+        // page's as it opens.
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (shown() * 2f).coerceIn(0f, 1f) }
-                .background(scheme.background),
+                .drawBehind {
+                    drawRect(androidx.compose.ui.graphics.lerp(scheme.surfaceContainer, scheme.background, (progress.value * 1.6f).coerceIn(0f, 1f)))
+                },
         )
         // What the page holds, rising a little as it fades in under the pill.
         LazyColumn(

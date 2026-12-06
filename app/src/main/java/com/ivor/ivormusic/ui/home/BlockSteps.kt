@@ -94,7 +94,7 @@ private const val STEP_TICK_GAP_MILLIS = 40L
 private const val STEP_CATCH = 0.03f
 
 /** How far a finger pulls down past the first step, in steps, for letting go to open the search. */
-private const val STEP_PULL_OPEN = 0.3f
+private const val STEP_PULL_OPEN = 0.22f
 
 /** How close, in steps, a settle comes before it lands; under a pixel on any phone. */
 private const val STEP_SETTLED = 0.001f
@@ -149,6 +149,16 @@ class HomeSteps {
 
     /** Opens what a pull past the first step opens, given how far the pull went; null when nothing does. */
     var onPullOpen: ((Float) -> Unit)? = null
+
+    /** A step's height in pixels, as last laid out. */
+    internal var stepPx by mutableFloatStateOf(1f)
+
+    /**
+     * How far, in pixels, the blocks stand below the first step (pulled
+     * past it, or bouncing back): the room the search pill stretches into.
+     */
+    val pullStretch: Float
+        get() = if (onPullOpen == null) 0f else (-shown).coerceAtLeast(0f) * stepPx
 
     /** The owner's instructions, newest first; one waiting is enough. */
     internal val events = Channel<StepEvent>(Channel.CONFLATED)
@@ -345,6 +355,7 @@ internal fun BlockSteps(
         val slot = ((above - bar - gap) / 2).coerceAtLeast(1)
         val pitch = slot + gap
         stepPx = pitch.toFloat()
+        steps.stepPx = stepPx
         val position = steps.shown
         val barHeight = STEP_BAR.roundToPx()
         val maskRadius = STEP_MASK_RADIUS.toPx()

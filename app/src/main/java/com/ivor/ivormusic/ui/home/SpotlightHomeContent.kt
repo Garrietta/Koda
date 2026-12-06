@@ -822,13 +822,13 @@ fun SpotlightHomeContent(
             onOpenPage = { page -> onOpenPage(page, null) },
             followedFeeds = podcastFeeds.map { it.feedUrl },
             onFollowPodcast = { show -> podcastsViewModel.addFeed(show.feedUrl) },
-            pull = { homeSteps?.pull ?: 0f },
+            stretch = { homeSteps?.pullStretch ?: 0f },
         )
         // A pull down past Home's first step opens the search, carrying on
         // from as far as the pull had already opened it.
         androidx.compose.runtime.SideEffect {
-            homeSteps?.onPullOpen = { pulled ->
-                homeSearch.openFrom = pulled * SEARCH_PULL_PREVIEW
+            homeSteps?.onPullOpen = { _ ->
+                homeSearch.openStretch = homeSteps?.pullStretch ?: 0f
                 homeSearch.open = true
             }
         }
