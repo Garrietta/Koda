@@ -216,7 +216,7 @@
     <string name="spotlight_empty_generic">Nothing to show yet</string>
     <string name="spotlight_hint_liked">Songs you like will collect here.</string>
     <string name="spotlight_hint_playlists">Playlists you make or save show up here.</string>
-    <string name="spotlight_hint_podcasts">Tap Follow a show and paste its RSS feed link. New episodes show up here.</string>
+    <string name="spotlight_hint_podcasts">Tap Follow a show to search for one or paste its feed link. New episodes show up here.</string>
     <string name="spotlight_hint_all">Play something and your home fills in around it.</string>
 
     <!-- Sleep timer -->

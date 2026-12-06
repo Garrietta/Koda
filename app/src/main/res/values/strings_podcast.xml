@@ -22,4 +22,19 @@
     <string name="podcast_following_show">Adding…</string>
     <string name="action_back">Back</string>
     <string name="action_shuffle">Shuffle</string>
+    <string name="podcast_find_hint">Search shows, or paste a feed link</string>
+    <string name="podcast_find_clear">Clear</string>
+    <string name="podcast_find_idle">Type a show\'s name to search Apple Podcasts, or paste a show\'s RSS feed link.</string>
+    <string name="podcast_find_failed">Couldn\'t search right now. Check your connection.</string>
+    <string name="podcast_find_retry">Try again</string>
+    <string name="podcast_find_none">No shows found for \u201c%1$s\u201d.</string>
+    <string name="podcast_find_source_apple">Shows from Apple Podcasts</string>
+    <string name="podcast_find_link">Follow this feed</string>
+    <string name="podcast_find_link_body">Follow the show at this RSS link</string>
+    <string name="podcast_find_follow">Follow</string>
+    <string name="podcast_find_following">Following</string>
+    <plurals name="podcast_find_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>

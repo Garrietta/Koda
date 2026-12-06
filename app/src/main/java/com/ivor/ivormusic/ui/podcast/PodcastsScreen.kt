@@ -264,9 +264,10 @@ fun PodcastsScreen(
     }
 
     if (showAddDialog) {
-        AddPodcastDialog(
+        FindPodcastSheet(
+            viewModel = viewModel,
             onDismiss = { showAddDialog = false },
-            onConfirm = { url ->
+            onFollow = { url ->
                 showAddDialog = false
                 viewModel.addFeed(url)
             },
@@ -382,52 +383,6 @@ private fun EmptyPodcastsMessage(
             Text(stringResource(R.string.podcast_add))
         }
     }
-}
-
-/**
- * Paste a show's RSS feed URL to follow it. Shared by the Library's
- * Podcasts tab and the Podcasts page Home's New episodes tile opens.
- */
-@Composable
-internal fun AddPodcastDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var url by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.podcast_add_title)) },
-        text = {
-            Column {
-                Text(
-                    text = stringResource(R.string.podcast_add_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.padding(8.dp))
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text(stringResource(R.string.podcast_add_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(url.trim()) },
-                enabled = url.isNotBlank(),
-            ) {
-                Text(stringResource(R.string.podcast_add_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.cancel))
-            }
-        },
-    )
 }
 
 /** Sort orders for the Podcasts tab. */

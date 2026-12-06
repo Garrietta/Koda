@@ -928,9 +928,10 @@ fun SpotlightHomeContent(
     }
 
     if (showAddShow) {
-        com.ivor.ivormusic.ui.podcast.AddPodcastDialog(
+        com.ivor.ivormusic.ui.podcast.FindPodcastSheet(
+            viewModel = podcastsViewModel,
             onDismiss = { showAddShow = false },
-            onConfirm = { url ->
+            onFollow = { url ->
                 showAddShow = false
                 podcastsViewModel.addFeed(url)
             },
