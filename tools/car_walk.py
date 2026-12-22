@@ -184,6 +184,10 @@ def main():
                             print("      ", node.get("resource-id").split("/")[-1], repr(node.get("text")), repr(node.get("content-desc")), node.get("bounds"))
                     session = sh("dumpsys", "media_session")
                     print(session[session.find(APP) - 200:][:2500])
+                    print("the car's media service:", sh("dumpsys", "car_service", "--services", "CarMediaService")[:3500])
+                    pid = sh("pidof", "com.android.car.media").strip()
+                    print(subprocess.run(f"adb logcat -d --pid={pid.split()[0]} | cut -c1-300 | tail -80", shell=True,
+                                         capture_output=True, text=True).stdout if pid else "no car media app")
             # Start from the tab again: back from the player differs between cars.
             home(tab)
     print("\nPROBLEMS" if problems else "\nNo problems")
