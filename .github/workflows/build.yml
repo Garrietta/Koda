@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "build makes the APKs; checks compiles, runs the unit tests and draws the screenshot tests, and publishes nothing"
+        description: "build makes the APKs; checks compiles, runs the unit tests and draws the screenshot tests; car opens every Android Auto menu on an emulated car. Only build publishes anything"
         type: choice
-        options: [ build, checks ]
+        options: [ build, checks, car ]
         default: build
 
 # Least privilege by default: no job gets a token unless it asks for one below.
@@ -156,13 +156,71 @@ jobs:
         path: app/build/outputs/roborazzi/*.png
         if-no-files-found: ignore
     - name: Unit tests
+      id: unit
       if: always()
       run: ./gradlew testDebugUnitTest --continue
+    # The console names only the line a test failed on; this is what it said.
+    - name: What failed
+      if: failure() && steps.unit.outcome == 'failure'
+      run: grep -rhA3 "<failure" app/build/test-results/testDebugUnitTest | cut -c1-600 | head -60
+
+  # By hand only (mode: car): Rondo in an emulated car. Android's own car system
+  # runs its media screen over the app, and every menu on it is opened.
+  car:
+    name: Walk the car menus
+    needs: authorize
+    if: needs.authorize.outputs.allowed == 'true' && inputs.mode == 'car'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    env:
+      IMAGE: system-images;android-33;android-automotive;x86_64
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: actions/setup-java@v6
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
+    - name: Build the app and its device test
+      run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest
+    - name: Let the emulator use the processor directly
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Start the car
+      run: |
+        SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+        "$SDK/sdkmanager" --list 2>/dev/null | grep -i automotive || true
+        yes | "$SDK/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null
+        echo no | "$SDK/avdmanager" create avd --force -n car -k "$IMAGE"
+        nohup "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+        export PATH="$ANDROID_HOME/platform-tools:$PATH"
+        timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 3; done'
+        adb shell getprop ro.build.characteristics
+    - name: Walk every menu
+      run: PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/car_walk.py
+    - name: What the car said
+      if: always()
+      run: |
+        tail -5 emulator.log
+        PATH="$ANDROID_HOME/platform-tools:$PATH" adb logcat -d | grep -E "CarWalk|MusicService|AndroidRuntime|FATAL" | tail -150
+    - name: Keep the pictures
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: car-screens
+        path: car-screens/*.png
+        if-no-files-found: ignore
 
   build-debug:
     name: Build Debug APK
     needs: authorize
-    if: needs.authorize.outputs.allowed == 'true' && inputs.mode != 'checks'
+    if: needs.authorize.outputs.allowed == 'true' && inputs.mode != 'checks' && inputs.mode != 'car'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -215,7 +273,7 @@ jobs:
     needs: authorize
     # Fork PRs never receive the signing secrets, so a release build there would
     # fail on the keystore decode. Debug still runs for them.
-    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true' && inputs.mode != 'checks'
+    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true' && inputs.mode != 'checks' && inputs.mode != 'car'
     runs-on: ubuntu-latest
     permissions:
       actions: read

@@ -209,6 +209,7 @@ internal class MusicBrowseTree(
             val row = CarBrowseIds.parseSong(mediaId)
             val found = rootItems().firstOrNull { it.mediaId == mediaId }
                 ?: listEntry(mediaId)
+                ?: CarBrowseIds.shuffledList(mediaId)?.let(::shuffleRow)
                 ?: (if (mediaId.startsWith("AIDJ")) djItems().firstOrNull { it.mediaId == mediaId } else null)
                 ?: findSong(row.songId)?.let { toBrowseItem(it, mediaId) }
             found?.let { LibraryResult.ofItem(it, null) }
@@ -547,7 +548,7 @@ internal class MusicBrowseTree(
             require(CarBrowseIds.isList(parentId)) { "Unknown browse parent" }
             val songs = songsOf(parentId)
             val shuffle = if (songs.size < 2 || parentId in UNSHUFFLED || parentId.startsWith(CarBrowseIds.FEED_PREFIX)) emptyList()
-            else listOf(action(CarBrowseIds.shuffle(parentId), text(R.string.car_shuffle), songCount(songs.size), "shuffle"))
+            else listOf(shuffleRow(parentId, songCount(songs.size)))
             shuffle + songs.rows(parentId)
         }
     }
@@ -767,6 +768,9 @@ internal class MusicBrowseTree(
                 .setIsPlayable(true)
                 .build())
             .build()
+
+    private fun shuffleRow(listId: String, subtitle: String? = null): MediaItem =
+        action(CarBrowseIds.shuffle(listId), text(R.string.car_shuffle), subtitle, "shuffle")
 
     private fun djEntry(mediaId: String, mix: AiDjMix, group: Int): MediaItem =
         action(mediaId, mix.title.ifBlank { text(R.string.car_dj) }, text(R.string.car_dj_set_sub, songCount(mix.tracks.size)), "dj", group)

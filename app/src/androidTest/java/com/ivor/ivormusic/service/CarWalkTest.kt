@@ -1,0 +1,172 @@
+package com.ivor.ivormusic.service
+
+import android.content.ComponentName
+import android.content.Context
+import android.media.browse.MediaBrowser
+import android.media.session.MediaController
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ivor.ivormusic.data.AiDjMix
+import com.ivor.ivormusic.data.AiDjRepository
+import com.ivor.ivormusic.data.AiDjTrack
+import com.ivor.ivormusic.data.EpisodeProgressRepository
+import com.ivor.ivormusic.data.LikedSongsRepository
+import com.ivor.ivormusic.data.PlayHistoryEntry
+import com.ivor.ivormusic.data.PlaylistRepository
+import com.ivor.ivormusic.data.Song
+import com.ivor.ivormusic.data.StatsRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * The running service, asked the way a car asks it: over the platform's own
+ * media browser, with nothing but ids going back. Run by the build's car mode
+ * (tools/car_walk.py), which then opens the same menus on the car's screen.
+ *
+ * [seed] gives a signed-out install something in every menu.
+ */
+@RunWith(AndroidJUnit4::class)
+class CarWalkTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun song(id: String, title: String, artist: String) =
+        Song.fromYouTube(id, title, artist, "", 200_000L, "https://i.ytimg.com/vi/$id/hqdefault.jpg")
+
+    private val songs = listOf(
+        song("dQw4w9WgXcQ", "Never Gonna Give You Up", "Rick Astley"),
+        song("fJ9rUzIMcZQ", "Bohemian Rhapsody", "Queen"),
+        song("djV11Xbc914", "Take On Me", "a-ha"),
+        song("FTQbiNvZqaY", "Africa", "TOTO"),
+        song("1w7OgIMMRc4", "Sweet Child O' Mine", "Guns N' Roses"),
+        song("btPJPFnesV4", "Eye of the Tiger", "Survivor"),
+    )
+
+    @Test fun seed() = runBlocking {
+        val likes = LikedSongsRepository(context)
+        songs.reversed().forEach(likes::likeSong)
+        val now = System.currentTimeMillis()
+        StatsRepository(context).restoreHistory(songs.flatMapIndexed { index, song ->
+            List(if (index < 2) 4 else 1) {
+                PlayHistoryEntry(song.id, song.title, song.artist, "", now - index * 600_000L - it, song.duration, song.thumbnailUrl)
+            }
+        })
+        val playlists = PlaylistRepository(context)
+        playlists.addSongsToPlaylist(playlists.createPlaylist("Road trip", null), listOf(songs[3], songs[0], songs[4]))
+        val dj = AiDjRepository(context)
+        dj.keepSet(AiDjMix("Last night", songs.take(3).map { AiDjTrack(it, null) }), now - 86_400_000L)
+        dj.cacheMix(AiDjMix("Morning drive", songs.takeLast(3).map { AiDjTrack(it, null) }))
+        fun episodes(feed: String, count: Int) = (1..count).joinToString(",") {
+            """{"id":"$feed-$it","feedId":"$feed","title":"$feed episode $it","audioUrl":"https://example.com/$feed/$it.mp3","pubDate":${now - it * 86_400_000L},"durationMs":1800000}"""
+        }
+        File(context.filesDir, "podcast_store.json").writeText(
+            """{"feeds":[{"id":"news","title":"Daily News","feedUrl":"https://example.com/1"},{"id":"talks","title":"Long Talks","feedUrl":"https://example.com/2"}],"episodes":{"news":[${episodes("news", 4)}],"talks":[${episodes("talks", 2)}]}}""",
+        )
+        EpisodeProgressRepository(context).apply {
+            delay(1_000)
+            saveProgress("news-2", 600_000L, 1_800_000L)
+        }
+        delay(2_000)
+    }
+
+    @Test fun walk() = runBlocking {
+        val connected = CompletableDeferred<Boolean>()
+        val browser = withContext(Dispatchers.Main) {
+            lateinit var made: MediaBrowser
+            made = MediaBrowser(context, ComponentName(context, MusicService::class.java), object : MediaBrowser.ConnectionCallback() {
+                override fun onConnected() { connected.complete(true) }
+                override fun onConnectionFailed() { connected.complete(false) }
+            }, null)
+            made.connect()
+            made
+        }
+        assertTrue("the service lets a car connect", withTimeout(20_000) { connected.await() })
+        val problems = mutableListOf<String>()
+
+        suspend fun open(id: String): List<MediaBrowser.MediaItem>? {
+            val answer = CompletableDeferred<List<MediaBrowser.MediaItem>?>()
+            withContext(Dispatchers.Main) {
+                browser.subscribe(id, object : MediaBrowser.SubscriptionCallback() {
+                    override fun onChildrenLoaded(parentId: String, children: MutableList<MediaBrowser.MediaItem>) { answer.complete(children) }
+                    override fun onError(parentId: String) { answer.complete(null) }
+                })
+            }
+            return withTimeoutOrNull(15_000) { answer.await() }.also { withContext(Dispatchers.Main) { browser.unsubscribe(id) } }
+        }
+
+        suspend fun walk(id: String, path: String): JSONArray {
+            val started = System.currentTimeMillis()
+            val rows = open(id)
+            Log.i(TAG, "$path: ${rows?.size ?: "failed"} rows in ${System.currentTimeMillis() - started} ms")
+            if (rows == null) problems += "$path did not open"
+            if (rows?.isEmpty() == true) problems += "$path is empty"
+            val out = JSONArray()
+            rows.orEmpty().forEach { row ->
+                val title = row.description.title.toString()
+                Log.i(TAG, "$path > $title | ${row.description.subtitle} | ${if (row.isBrowsable) "menu" else "plays"} | ${row.mediaId}")
+                out.put(JSONObject().put("title", title).put("id", row.mediaId).put("menu", row.isBrowsable).apply {
+                    if (row.isBrowsable) put("rows", walk(row.mediaId!!, "$path > $title"))
+                })
+            }
+            return out
+        }
+
+        val tree = walk(browser.root, "Car")
+        File(context.filesDir, "car_walk.json").writeText(tree.toString())
+
+        val controller = MediaController(context, browser.sessionToken)
+        suspend fun play(what: String, title: String?, start: MediaController.TransportControls.() -> Unit) {
+            val before = controller.queue?.hashCode()
+            controller.transportControls.start()
+            val ok = withTimeoutOrNull(15_000) {
+                while (controller.queue.isNullOrEmpty() || controller.queue?.hashCode() == before ||
+                    (title != null && controller.metadata?.description?.title?.toString() != title)
+                ) delay(100)
+                true
+            }
+            val now = "${controller.metadata?.description?.title}, ${controller.queue?.size ?: 0} in the queue, at ${(controller.playbackState?.position ?: 0) / 1000} s"
+            Log.i(TAG, "play $what: $now")
+            if (ok != true) problems += "$what did not start; the car shows $now"
+        }
+        // One row of every menu, by its id alone.
+        suspend fun playIn(rows: JSONArray, path: String) {
+            var played = false
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val here = "$path > ${row.getString("title")}"
+                if (row.getBoolean("menu")) playIn(row.getJSONArray("rows"), here)
+                else if (!played || row.getString("id").startsWith("AIDJ") || row.getString("id").startsWith("SHUFFLE")) {
+                    val list = CarBrowseIds.parseSong(row.getString("id")).listId
+                    if (list != null) played = true
+                    play(here, row.getString("title").takeIf { list != null }) { playFromMediaId(row.getString("id"), null) }
+                }
+            }
+        }
+        playIn(tree, "Car")
+        play("by voice: my liked songs", null) { playFromSearch("my liked songs", null) }
+        play("by voice: road trip", "Africa") { playFromSearch("road trip", null) }
+        val actions = controller.playbackState?.customActions.orEmpty().map { it.name.toString() }
+        Log.i(TAG, "buttons: $actions")
+        if (actions.size < 3) problems += "the car shows only these buttons: $actions"
+        controller.transportControls.pause()
+        withContext(Dispatchers.Main) { browser.disconnect() }
+        problems.forEach { Log.e(TAG, "PROBLEM $it") }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    private companion object {
+        const val TAG = "CarWalk"
+    }
+}
