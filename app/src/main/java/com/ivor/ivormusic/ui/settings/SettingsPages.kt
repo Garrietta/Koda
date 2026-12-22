@@ -297,28 +297,38 @@ internal fun HomeNavigationSettingsPage(
         item {
             SettingsSection(title = stringResource(R.string.cz_section_home_layout)) {
                 SettingsCard {
-                    SettingsToggleRow(
+                    // Three music Homes, stored as two settings: the classic
+                    // one is Spotlight turned off, the other two are
+                    // Spotlight's layouts.
+                    val listen = spotlightHome && navigation.layout == com.ivor.ivormusic.data.HomeLayout.LISTEN
+                    val tiles = spotlightHome && !listen
+                    SettingsChoiceRow(
                         icon = Icons.Rounded.Home,
-                        title = stringResource(R.string.sp_spotlight_home),
-                        subtitle = if (spotlightHome) {
-                            "Shortcut grid, quick picks and artwork shelves"
-                        } else {
-                            "Classic Home with a hero and carousels"
-                        },
-                        enabled = spotlightHome,
-                        onToggle = onSpotlightHomeToggle,
-                        explanation = stringResource(R.string.si_spotlight)
-                    )
-                    // The toggle alone changed the whole Home screen blind.
-                    // These schematics show what each layout is before it is
-                    // chosen, and tapping one is the same choice as the switch.
-                    PreviewToggleCards(
-                        leftLabel = stringResource(R.string.sp_home_classic),
-                        rightLabel = stringResource(R.string.sp_home_spotlight),
-                        rightSelected = spotlightHome,
-                        onSelect = onSpotlightHomeToggle,
-                        leftPreview = { HomeClassicPreview() },
-                        rightPreview = { HomeSpotlightPreview() }
+                        title = stringResource(R.string.listen_layout),
+                        subtitle = stringResource(
+                            when {
+                                listen -> R.string.listen_layout_listen_sub
+                                tiles -> R.string.listen_layout_tiles_sub
+                                else -> R.string.listen_layout_classic_sub
+                            }
+                        ),
+                        labels = listOf(
+                            stringResource(R.string.listen_layout_listen),
+                            stringResource(R.string.listen_layout_tiles),
+                            stringResource(R.string.sp_home_classic)
+                        ),
+                        selectedIndex = if (listen) 0 else if (tiles) 1 else 2,
+                        onSelect = { choice ->
+                            if (choice < 2) {
+                                navPrefs.setHomeNavigation(
+                                    navigation.copy(
+                                        layout = if (choice == 0) com.ivor.ivormusic.data.HomeLayout.LISTEN
+                                        else com.ivor.ivormusic.data.HomeLayout.TILES
+                                    )
+                                )
+                            }
+                            onSpotlightHomeToggle(choice < 2)
+                        }
                     )
 
                     SettingsDivider()
@@ -368,12 +378,16 @@ internal fun HomeNavigationSettingsPage(
                     )
                     // Off, music mode is the tiled Home alone: every
                     // place the bar led to has a tile, and Back returns Home.
+                    // The Listen now layout's bar holds its player, so it is
+                    // always there and stays where it is.
+                    val fixedBar = spotlightHome && navigation.layout == com.ivor.ivormusic.data.HomeLayout.LISTEN
                     SettingsToggleRow(
                         icon = Icons.Rounded.Dock,
                         title = stringResource(R.string.cz_bar_shown),
-                        subtitle = stringResource(R.string.cz_bar_shown_sub),
-                        enabled = navigation.showBar,
+                        subtitle = stringResource(if (fixedBar) R.string.listen_bar_fixed else R.string.cz_bar_shown_sub),
+                        enabled = navigation.showBar || fixedBar,
                         onToggle = { navPrefs.setHomeNavigation(navigation.copy(showBar = it)) },
+                        available = !fixedBar
                     )
                     // Only the floating bar hides; the standard one is
                     // pinned, so the switch has nothing to do there.
@@ -609,92 +623,6 @@ private fun PreviewLine(widthFraction: Float, color: Color) {
             .clip(RoundedCornerShape(2.5.dp))
             .background(color)
     )
-}
-
-@Composable
-private fun HomeClassicPreview() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        PreviewLine(0.5f, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-        // The hero, the classic Home's signature.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        )
-        repeat(2) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(3) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(
-                                if (row == 0) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                }
-                            )
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeSpotlightPreview() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        PreviewLine(0.5f, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-        // The shortcut grid.
-        repeat(2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(2) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(1.dp))
-        // Artwork shelves.
-        repeat(2) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(3) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(
-                                if (row == 0) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                }
-                            )
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

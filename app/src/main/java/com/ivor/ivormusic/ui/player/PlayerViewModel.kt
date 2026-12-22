@@ -158,10 +158,27 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
         val skippedArtists = LinkedHashSet<String>()
         /** Discovery angle the session is currently holding. */
         var currentAngle: String? = null
+        /** Where the listener last steered the session; later segments keep to it. */
+        var direction: String? = null
+        /** What the listener asked for in words, when the session began that way. */
+        var request: String? = null
         var skipsSinceSegment = 0
         var playedSinceSegment = 0
         var segmentsAppended = 0
     }
+
+    /** What the DJ is building right now: a nudge, a request in words, or with neither the day's set again. */
+    data class DjWork(val steer: com.ivor.ivormusic.data.DjSteer? = null, val request: String? = null)
+
+    private val _djWork = MutableStateFlow<DjWork?>(null)
+    val djWork: StateFlow<DjWork?> = _djWork.asStateFlow()
+
+    /** Why the last thing asked of the DJ did not work, until the next one or [dismissDjError]. */
+    private val _djError = MutableStateFlow<String?>(null)
+    val djError: StateFlow<String?> = _djError.asStateFlow()
+
+    private var djBuildJob: Job? = null
+    private var djBuildEpoch = 0
 
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
@@ -941,6 +958,8 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
         // mix they extended, not to whatever plays next. The DJ badge
         // itself is cleared by the playQueueAtPosition funnel below.
         djSession = null
+        // Nor may a set still being built take over from what was just chosen.
+        djBuildJob?.cancel()
         playQueueAtPosition(songs, startSong, resumePositionFor(startSong))
     }
 
@@ -1054,6 +1073,8 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
             avoidArtists = session.skippedArtists,
             excludeSongIds = session.trackIds,
             segmentContinuation = true,
+            direction = session.direction,
+            request = session.request,
         ).getOrNull()
         if (segment == null) {
             KLog.w(
@@ -1116,6 +1137,149 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
             "PlayerViewModel",
             "DJ session started: \"$mixTitle\" (${session.trackIds.size} seed tracks)",
         )
+    }
+
+    fun dismissDjError() {
+        _djError.value = null
+    }
+
+    /**
+     * Points the DJ somewhere else from here. [recent] and [liked] are the
+     * listener's pools, as for [startDjInfiniteSession].
+     */
+    fun steerDj(steer: com.ivor.ivormusic.data.DjSteer, recent: List<Song>, liked: List<Song>) =
+        buildDjSet(DjWork(steer = steer), recent, liked)
+
+    /** A set for whatever the listener typed. */
+    fun askDj(request: String, recent: List<Song>, liked: List<Song>) {
+        val clean = com.ivor.ivormusic.data.cleanDjRequest(request) ?: return
+        buildDjSet(DjWork(request = clean), recent, liked)
+    }
+
+    /**
+     * Makes the day's set again. It runs here rather than on the DJ's page
+     * so that leaving the page does not lose it. Nothing starts playing: the
+     * page shows the new set when it is ready.
+     */
+    fun rebuildTodaysSet(recent: List<Song>, liked: List<Song>) {
+        djBuildJob?.cancel()
+        val mine = ++djBuildEpoch
+        _djError.value = null
+        _djWork.value = DjWork()
+        djBuildJob = viewModelScope.launch {
+            try {
+                val mix = aiDjRepository.generateInstantMix(recent, liked).getOrElse {
+                    _djError.value = it.message
+                    return@launch
+                }
+                aiDjRepository.cacheMix(mix)
+                if (aiDjRepository.isDjVoiceOn()) djVoiceRepository.warmupMix(mix) {}
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KLog.w("PlayerViewModel", "DJ: a new set failed", e)
+                _djError.value = e.message
+            } finally {
+                if (mine == djBuildEpoch) _djWork.value = null
+            }
+        }
+    }
+
+    /**
+     * Builds and voices a set for [work] while the current song plays on,
+     * then hands over to it. More like this keeps the song and replaces what
+     * comes after it, since the listener just said they like it; everything
+     * else opens with the new set, whose first line introduces the turn. The
+     * new session carries what this one learned: the songs already heard and
+     * the artists skipped.
+     */
+    private fun buildDjSet(work: DjWork, recent: List<Song>, liked: List<Song>) {
+        djBuildJob?.cancel()
+        val mine = ++djBuildEpoch
+        _djError.value = null
+        _djWork.value = work
+        djBuildJob = viewModelScope.launch {
+            try {
+                val old = djSession
+                val playing = _currentSong.value
+                    ?.takeIf { !it.id.startsWith(com.ivor.ivormusic.data.StatsRepository.DJ_INTRO_ID_PREFIX) }
+                val direction = work.steer?.let {
+                    com.ivor.ivormusic.data.djSteerDirection(it, playing?.title, playing?.artist)
+                }
+                val moreLikeThis = work.steer == com.ivor.ivormusic.data.DjSteer.MORE_LIKE_THIS
+                val angle = when {
+                    work.steer == com.ivor.ivormusic.data.DjSteer.SURPRISE ->
+                        aiDjRepository.randomDiscoveryAngle(old?.currentAngle)
+                    else -> old?.currentAngle
+                }
+                val heard = old?.trackIds.orEmpty() + listOfNotNull(playing?.id)
+                val skipped = old?.skippedArtists.orEmpty() - listOfNotNull(playing?.artist?.takeIf { moreLikeThis }).toSet()
+                val mix = aiDjRepository.generateInstantMix(
+                    recent = recent,
+                    liked = liked,
+                    trackCount = DJ_STEERED_TRACKS,
+                    angleOverride = angle,
+                    avoidArtists = skipped,
+                    excludeSongIds = heard,
+                    segmentContinuation = _isDjMixPlaying.value,
+                    direction = direction,
+                    request = work.request,
+                ).getOrElse {
+                    _djError.value = it.message
+                    return@launch
+                }
+                val voice = aiDjRepository.isDjVoiceOn()
+                val songs = if (voice) {
+                    djVoiceRepository.warmupMix(mix) {}
+                    djVoiceRepository.buildQueueWithIntros(mix, synthesizeMissing = false)
+                } else {
+                    mix.tracks.map { it.song }
+                }
+                if (songs.isEmpty()) return@launch
+                aiDjRepository.keepSet(mix)
+                val session = DjSession(mix.title, mix.tracks.map { it.song }, recent, liked, voice).apply {
+                    currentAngle = angle
+                    this.direction = direction
+                    request = work.request ?: old?.request?.takeIf { moreLikeThis }
+                    trackIds += heard
+                    trackIds += songs.map { it.id }
+                    skippedArtists += skipped
+                }
+                val current = _currentSong.value
+                when {
+                    !moreLikeThis || current == null || isPlayerCleared -> playDjMix(songs)
+                    // Shuffled, the timeline is about to be put back in order,
+                    // so the row to replace from is not known yet.
+                    _shuffleModeEnabled.value -> {
+                        setShuffleEnabled(false)
+                        playQueueAtPosition(listOf(current) + songs, current, _progress.value)
+                    }
+                    else -> replaceUpNext(songs)
+                }
+                _isDjMixPlaying.value = true
+                djSession = session
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KLog.w("PlayerViewModel", "DJ: steering failed", e)
+                _djError.value = e.message
+            } finally {
+                // A newer request owns the state by now.
+                if (mine == djBuildEpoch) _djWork.value = null
+            }
+        }
+    }
+
+    /** Swaps everything after the current song for [songs]; the song plays on untouched. */
+    private fun replaceUpNext(songs: List<Song>) {
+        val added = songs.map { MusicQueueItem(song = it) }
+        val at = currentIndexInQueue() + 1
+        _currentQueue.value = _currentQueue.value.take(at) + added
+        controller?.let { player ->
+            val from = (player.currentMediaItemIndex + 1).coerceIn(0, player.mediaItemCount)
+            if (from < player.mediaItemCount) player.removeMediaItems(from, player.mediaItemCount)
+            player.addMediaItems(added.map { createMediaItem(it) })
+        }
     }
 
     /**
@@ -2224,6 +2388,7 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
         // A cleared player is not a DJ mix playing, whatever was there.
         _isDjMixPlaying.value = false
         djSession = null
+        djBuildJob?.cancel()
         _currentQueueItemId.value = null
         _isPlaying.value = false
         _isBuffering.value = false
@@ -2272,6 +2437,8 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
         private const val DJ_SESSION_EXTEND_THRESHOLD = 5
         /** Tracks per continuation segment (12 familiar / 8 discovery). */
         private const val DJ_SESSION_SEGMENT_TRACKS = 20
+        /** Tracks in the first stretch of a set the listener steered or asked for: short, so it is ready soon. */
+        private const val DJ_STEERED_TRACKS = 16
         /** Tail grace: ending within this of a song's end still counts as played. */
         private const val DJ_SESSION_END_GRACE_MS = 15_000L
     }

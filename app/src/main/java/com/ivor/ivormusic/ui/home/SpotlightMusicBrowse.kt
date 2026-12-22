@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -36,6 +37,12 @@ import com.ivor.ivormusic.data.PlaylistDisplayItem
 import com.ivor.ivormusic.data.Song
 import com.ivor.ivormusic.data.googleImageAtSize
 
+/** A chart shows this many places; the whole of it plays from any of them. */
+private const val RANKED_ROWS = 10
+
+/** Fewer songs than this is a shelf, not a chart. */
+private const val RANKED_MIN = 4
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal fun LazyListScope.musicBrowseItems(
     state: HomeViewModel.MusicBrowseState?,
@@ -48,6 +55,8 @@ internal fun LazyListScope.musicBrowseItems(
     onPlayTracks: (List<Song>, Song?) -> Unit,
     onMoodClick: (MusicShelfItem.Mood) -> Unit,
     onSongLongPress: ((Song) -> Unit)?,
+    /** Draw a shelf made only of songs as a numbered list, for the charts. */
+    ranked: Boolean = false,
 ) {
     if (moodTitle != null) {
         item(key = "mood-header") {
@@ -96,6 +105,16 @@ internal fun LazyListScope.musicBrowseItems(
                     onAction = if (tracks.size > 1) ({ onPlayTracks(tracks, tracks.first()) }) else null,
                 )
             }
+        }
+        if (ranked && tracks.size == shelf.items.size && tracks.size >= RANKED_MIN) {
+            val top = tracks.take(RANKED_ROWS)
+            itemsIndexed(top, key = { row, _ -> "br-$index-$row" }) { row, song ->
+                SongListRow(
+                    song, row, top.size, number = row + 1,
+                    onLongClick = onSongLongPress?.let { press -> { press(song) } },
+                ) { onPlayTracks(tracks, song) }
+            }
+            return@forEachIndexed
         }
         item(key = "bs-$index") {
             when {

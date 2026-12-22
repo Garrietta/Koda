@@ -9,6 +9,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -215,7 +216,11 @@ class AiDjRepository(context: Context) {
         return _cachedMix.value
     }
 
-    fun cacheMix(mix: AiDjMix) {
+    suspend fun cacheMix(mix: AiDjMix) {
+        // The set this one replaces is kept among the past ones, read again
+        // from storage: another instance may have saved it.
+        val replacedAt = cachedMixTime()
+        loadCachedMix()?.let { keepSet(it, replacedAt.takeIf { at -> at > 0L } ?: System.currentTimeMillis()) }
         // Sanitize on the way in so persisted titles/lines never carry a
         // session number, even if a caller hands us an unsanitized mix.
         val clean = sanitizeAiDjMix(mix)
@@ -234,6 +239,66 @@ class AiDjRepository(context: Context) {
             KLog.w(TAG, "Failed to cache DJ mix", e)
         }
     }
+
+    private val pastSetsFile get() = java.io.File(appContext.filesDir, "dj_past_sets.json")
+
+    /** The sets the DJ made before today's, newest first. */
+    suspend fun pastSets(): List<DjPastSet> = withContext(Dispatchers.IO) { pastSetsLock.withLock { readPastSets() } }
+
+    /** Keeps [mix] among the past sets, so it can be played again. */
+    suspend fun keepSet(mix: AiDjMix, madeAt: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        pastSetsLock.withLock {
+            try {
+                val clean = sanitizeAiDjMix(mix)
+                val sets = withPastSet(readPastSets(), DjPastSet(clean.title, madeAt, clean.tracks))
+                val part = java.io.File(pastSetsFile.path + ".part")
+                part.writeText(
+                    kotlinx.serialization.json.Json.encodeToString(
+                        kotlinx.serialization.builtins.ListSerializer(DjPastSet.serializer()), sets
+                    )
+                )
+                part.renameTo(pastSetsFile)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KLog.w(TAG, "Failed to keep a DJ set", e)
+            }
+            Unit
+        }
+    }
+
+    private fun readPastSets(): List<DjPastSet> = try {
+        if (!pastSetsFile.exists()) emptyList()
+        else kotlinx.serialization.json.Json.decodeFromString(
+            kotlinx.serialization.builtins.ListSerializer(DjPastSet.serializer()), pastSetsFile.readText()
+        )
+    } catch (e: Exception) {
+        KLog.w(TAG, "Failed to read past DJ sets", e)
+        emptyList()
+    }
+
+    // How adventurous a set is and how much the DJ talks. Read from storage
+    // at generation time: they are chosen through other instances.
+    private val _balance = MutableStateFlow(readBalance())
+    val balance: StateFlow<DjBalance> = _balance.asStateFlow()
+    private val _talk = MutableStateFlow(readTalk())
+    val talk: StateFlow<DjTalk> = _talk.asStateFlow()
+
+    private fun readBalance() = DjBalance.fromId(prefs.getString(KEY_BALANCE, null))
+    private fun readTalk() = DjTalk.fromId(prefs.getString(KEY_TALK, null))
+
+    fun setBalance(balance: DjBalance) {
+        prefs.edit().putString(KEY_BALANCE, balance.id).apply()
+        _balance.value = balance
+    }
+
+    fun setTalk(talk: DjTalk) {
+        prefs.edit().putString(KEY_TALK, talk.id).apply()
+        _talk.value = talk
+    }
+
+    /** Whether the DJ speaks, as stored now rather than as this instance last saw it. */
+    fun isDjVoiceOn(): Boolean = prefs.getBoolean(KEY_DJ_VOICE, true)
 
     /**
      * True when there is no cached mix or it is older than [maxAgeMs].
@@ -566,6 +631,10 @@ class AiDjRepository(context: Context) {
         excludeSongIds: Set<String> = emptySet(),
         /** True for a continuation segment: its first line bridges the join. */
         segmentContinuation: Boolean = false,
+        /** Where the listener steered the set (see [djSteerDirection]); null for the day's own course. */
+        direction: String? = null,
+        /** What the listener asked for in their own words; every track has to fit it. */
+        request: String? = null,
     ): Result<AiDjMix> = withContext(Dispatchers.IO) {
         val apiKey = prefs.getString(KEY_API_KEY, null)?.trim().orEmpty()
         if (apiKey.isEmpty()) {
@@ -601,7 +670,9 @@ class AiDjRepository(context: Context) {
         // session number in the prompt gets echoed into titles and spoken
         // lines — which the user never sees or hears.
 
-        val libraryCount = (trackCount * 0.6).toInt()
+        val balance = readBalance()
+        val talk = readTalk()
+        val libraryCount = djFamiliarCount(trackCount, balance)
         val discoveryCount = trackCount - libraryCount
         // The angle: today's daily angle by default; an explicit override
         // holds a session on course or pivots it after heavy skipping.
@@ -618,6 +689,7 @@ class AiDjRepository(context: Context) {
             append("Today is ${java.time.LocalDate.now()}. Build a $trackCount-song DJ set in play order, ")
             append("flowing from what they have been playing lately through their liked favorites. ")
             append("Today's discovery angle: $angle. ")
+            append(djDirectionBlock(direction, request))
             if (avoidArtists.isNotEmpty()) {
                 append("Do not include any song by these artists: ${avoidArtists.joinToString(", ")}. ")
             }
@@ -641,8 +713,9 @@ class AiDjRepository(context: Context) {
             append("discoveries are all fine — the music decides, not a pattern. ")
             append("CRITICAL - SPOKEN LINES: Most tracks get NO line. Add a \"line\" ONLY when the ")
             append("track it is attached to marks a genuine shift worth announcing: a new genre, a big ")
-            append("energy change, a different era, or a discovery that needs context. NO MORE than 1 in 4 tracks may ")
-            append("have a line. When in doubt, leave it off. A line marks a moment, not every song. ")
+            append("energy change, a different era, or a discovery that needs context. ")
+            append(djTalkRule(talk))
+            append("A line marks a moment, not every song. ")
             append("A line is spoken immediately BEFORE the track it is attached to and shown under that track, ")
             append("so it must describe THAT track — never the following track — and must never name an artist ")
             append("other than that track's artist or the previous track's artist. A discovery's line may introduce ")
@@ -694,8 +767,13 @@ class AiDjRepository(context: Context) {
                         )
                     )
                 }
-                return@withContext parseMixWithDiscoveries(responseBody, shuffledRecent + shuffledLiked)
+                return@withContext parseMixWithDiscoveries(responseBody, shuffledRecent + shuffledLiked).map { mix ->
+                    // Asked for silence, a line the model wrote anyway is dropped.
+                    if (talk == DjTalk.NEVER) mix.copy(tracks = mix.tracks.map { it.copy(djLine = null) }) else mix
+                }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             KLog.w(TAG, "AI DJ instant mix failed", e)
             return@withContext Result.failure(e)
@@ -1157,6 +1235,12 @@ class AiDjRepository(context: Context) {
         private const val KEY_SAFE_TOKEN_MODE = "safe_token_mode"
         private const val KEY_DJ_VOICE = "dj_voice_enabled"
         private const val KEY_AUTO_REFRESH = "dj_auto_refresh"
+        private const val KEY_BALANCE = "dj_balance"
+        private const val KEY_TALK = "dj_talk"
+
+        // One reader or writer of the past sets' file at a time, whichever
+        // instance it comes through.
+        private val pastSetsLock = kotlinx.coroutines.sync.Mutex()
         private const val KEY_TOKENS_PROMPT = "tokens_prompt"
         private const val KEY_TOKENS_OUTPUT = "tokens_output"
         private const val KEY_CACHED_MIX_TITLE = "cached_mix_title"

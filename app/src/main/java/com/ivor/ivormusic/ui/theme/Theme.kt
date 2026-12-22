@@ -201,9 +201,7 @@ fun IvorMusicTheme(
         val scheme = if (artworkSeed == null) {
             paletteScheme
         } else {
-            buildSeedColorScheme(artworkSeed, darkTheme, paletteStyle)
-                // Blocks as strong as Rondo's own, in the cover's colors.
-                .withVividRoles(artworkSeed, null, darkTheme, paletteStyle)
+            buildCoverColorScheme(artworkSeed, darkTheme, paletteStyle)
                 .let { if (darkTheme && amoledDark) it.toAmoled() else it }
         }
         // AMOLED keeps its true black page: that is the whole point of it.

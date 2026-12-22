@@ -9,6 +9,12 @@ on:
   pull_request:
     branches: [ main, master, beta ]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "build makes the APKs; checks compiles, runs the unit tests and draws the screenshot tests, and publishes nothing"
+        type: choice
+        options: [ build, checks ]
+        default: build
 
 # Least privilege by default: no job gets a token unless it asks for one below.
 permissions: {}
@@ -120,10 +126,43 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # By hand only (mode: checks): what a machine without the Android SDK needs
+  # to look at a change before a build is made of it.
+  checks:
+    name: Compile, test and draw
+    needs: authorize
+    if: needs.authorize.outputs.allowed == 'true' && inputs.mode == 'checks'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: actions/setup-java@v6
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
+    - name: Compile
+      run: chmod +x gradlew && ./gradlew compileDebugKotlin
+    - name: Draw the screenshot tests
+      run: ./gradlew recordRoborazziDebug --tests '*ScreenshotTest' --continue
+    - name: Upload the drawings
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: screenshots
+        path: app/build/outputs/roborazzi/*.png
+        if-no-files-found: ignore
+    - name: Unit tests
+      if: always()
+      run: ./gradlew testDebugUnitTest --continue
+
   build-debug:
     name: Build Debug APK
     needs: authorize
-    if: needs.authorize.outputs.allowed == 'true'
+    if: needs.authorize.outputs.allowed == 'true' && inputs.mode != 'checks'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -176,7 +215,7 @@ jobs:
     needs: authorize
     # Fork PRs never receive the signing secrets, so a release build there would
     # fail on the keystore decode. Debug still runs for them.
-    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true'
+    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true' && inputs.mode != 'checks'
     runs-on: ubuntu-latest
     permissions:
       actions: read

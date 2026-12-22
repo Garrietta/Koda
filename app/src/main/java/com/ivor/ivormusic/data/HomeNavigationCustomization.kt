@@ -13,6 +13,26 @@ enum class StartTab(val id: String) {
     }
 }
 
+/**
+ * How music mode's Home and its bar are laid out. The [id]s are stored and
+ * frozen.
+ */
+enum class HomeLayout(val id: String) {
+    /**
+     * The playing song leads Home, with the queue as a carousel; tabs for
+     * Home, Search, the DJ and the Library sit in a pill that also holds the
+     * player once the top of Home has scrolled away.
+     */
+    LISTEN("listen"),
+
+    /** The large color tiles, each opening a page of its own. */
+    TILES("tiles");
+
+    companion object {
+        fun fromId(id: String?): HomeLayout = entries.firstOrNull { it.id == id } ?: LISTEN
+    }
+}
+
 /** The mode Koda opens in. The [id]s are stored and frozen. */
 enum class StartMode(val id: String) {
     LAST("last"),
@@ -64,4 +84,6 @@ data class HomeNavigationCustomization(
      * tiles to stand in for the bar.
      */
     val showBar: Boolean = true,
+    /** Which music Home is drawn while the classic one is off. */
+    val layout: HomeLayout = HomeLayout.LISTEN,
 )

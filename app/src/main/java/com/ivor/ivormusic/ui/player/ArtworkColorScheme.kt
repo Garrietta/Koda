@@ -69,14 +69,12 @@ fun rememberArtworkColorScheme(
     val theming = com.ivor.ivormusic.ui.theme.LocalAlbumTheming.current
     return remember(base, current, isDark, theming, vivid) {
         if (theming.wholeApp) {
-            com.ivor.ivormusic.ui.theme.buildSeedColorScheme(current.primary, isDark, theming.style)
-                .let { scheme ->
-                    if (vivid) {
-                        with(com.ivor.ivormusic.ui.theme.VividRoles) { scheme.vivid(current.primary, current.secondary, isDark, theming.style) }
-                    } else {
-                        scheme
-                    }
-                }
+            (if (vivid) {
+                // The same scheme the root is wearing for this song.
+                com.ivor.ivormusic.ui.theme.CoverScheme.build(current.primary, isDark, theming.style, current.secondary)
+            } else {
+                com.ivor.ivormusic.ui.theme.buildSeedColorScheme(current.primary, isDark, theming.style)
+            })
                 .let { scheme ->
                     if (isDark && theming.amoled) {
                         with(com.ivor.ivormusic.ui.theme.AmoledScheme) { scheme.amoled() }

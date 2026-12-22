@@ -254,7 +254,7 @@ internal fun HomeSearchField(state: HomeSearchState, modifier: Modifier = Modifi
  * on Home, 1 at the top).
  */
 @Composable
-private fun SearchPill(
+internal fun SearchPill(
     progress: () -> Float,
     query: String,
     onQueryChange: (String) -> Unit,

@@ -254,6 +254,8 @@ fun LibraryContent(
      * as a page of its own on top of this one, and Back returns here.
      */
     onOpenPage: ((com.ivor.ivormusic.ui.home.HomePage) -> Unit)? = null,
+    /** The Listen now layout's landing page: pills for its menu, tiles for its four places, and no DJ button beside the DJ's own tab. */
+    listenLayout: Boolean = false,
 ) {
     // Navigation State
     // Opened on a playlist, the Library starts on it: starting on the
@@ -432,6 +434,7 @@ fun LibraryContent(
     // The root and the routes, as blocks both layouts below draw from.
     val mainScreen: @Composable () -> Unit = {
             LibraryMainScreen(
+                listenLayout = listenLayout,
                 songs = songs,
                 isLocalLibrary = isLocalLibrary,
                 viewModel = viewModel,
@@ -1043,7 +1046,9 @@ fun LibraryMainScreen(
      * a New playlist button that does nothing. */
     onCreatePlaylist: () -> Unit,
     onSongLongPress: ((Song) -> Unit)? = null,
-    allSongsListState: LazyListState = rememberLazyListState()
+    allSongsListState: LazyListState = rememberLazyListState(),
+    /** See [LibraryContent]. */
+    listenLayout: Boolean = false,
 ) {
     val userPlaylists by viewModel.userPlaylists.collectAsState()
     val localPlaylistIds by viewModel.localPlaylistIds.collectAsState()
@@ -1128,7 +1133,10 @@ fun LibraryMainScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .then(
+                    if (listenLayout) Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+                    else Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
+                )
         ) {
             // Top Row: Title + Actions
             Row(
@@ -1161,7 +1169,7 @@ fun LibraryMainScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = stringResource(R.string.action_new_playlist), modifier = Modifier.size(24.dp))
                     }
-                    FilledTonalIconButton(
+                    if (!listenLayout) FilledTonalIconButton(
                         onClick = onNavigateToAiDj,
                         modifier = Modifier.size(56.dp),
                         shapes = IconButtonDefaults.shapes()
@@ -1178,8 +1186,24 @@ fun LibraryMainScreen(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(if (listenLayout) 12.dp else 28.dp))
 
+            if (listenLayout) {
+                // Pills that scroll, so each name has the room to be read.
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(LibraryTab.entries) { tab ->
+                        com.ivor.ivormusic.ui.home.MenuPill(tab.label, tab == selectedTab) {
+                            if (tab != selectedTab) {
+                                tabHaptics.subtle()
+                                themePreferences.setLibraryTab(tab.name)
+                            }
+                        }
+                    }
+                }
+            } else
             // M3 Expressive connected button group — replaces the segmented
             // button pattern for view switching (shape-morphs on select).
             Row(
@@ -1278,7 +1302,9 @@ fun LibraryMainScreen(
                             onReadyOfflineClick = onReadyOfflineClick,
                             contentPadding = contentPadding,
                             onSongLongPress = onSongLongPress,
-                            listState = allSongsListState
+                            listState = allSongsListState,
+                            showCount = if (listenLayout) viewModel.podcastFeeds.collectAsState().value.size else null,
+                            onPodcastsClick = { themePreferences.setLibraryTab(LibraryTab.Podcasts.name) },
                         )
                     }
                     LibraryTab.Playlists -> {
@@ -1392,7 +1418,10 @@ fun AllSongsList(
     onReadyOfflineClick: () -> Unit,
     contentPadding: PaddingValues,
     onSongLongPress: ((Song) -> Unit)? = null,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    /** How many podcasts are followed, for the tiles that stand in for the hero and shortcuts; null keeps those. */
+    showCount: Int? = null,
+    onPodcastsClick: () -> Unit = {},
 ) {
     val todayLabel = stringResource(R.string.sc_today)
     val yesterdayLabel = stringResource(R.string.lh_yesterday)
@@ -1413,7 +1442,41 @@ fun AllSongsList(
         // Liked Songs stays the single hero. Downloads, Ready offline and
         // Listening history collapse into one grouped shortcuts card below it,
         // so three full-width banners no longer stack before the music starts.
-        if (likedSongs.isNotEmpty()) {
+        if (showCount != null) {
+            item(key = "library_tiles") {
+                LibraryTiles(
+                    likedCount = likedSongs.size,
+                    downloadCount = downloadedSongs.size,
+                    showCount = showCount,
+                    playCount = playCounts.values.sum(),
+                    onLiked = onLikedSongsClick,
+                    onDownloads = onDownloadsClick,
+                    onPodcasts = onPodcastsClick,
+                    onHistory = onNavigateToHistory,
+                )
+            }
+            if (readyOfflineCount > 0) {
+                item(key = "library_ready_offline") {
+                    com.ivor.ivormusic.ui.components.SegmentedColumn(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        LibraryShortcutRow(
+                            icon = Icons.Rounded.OfflineBolt,
+                            iconContainerColor = MaterialTheme.colorScheme.primary,
+                            iconContentColor = MaterialTheme.colorScheme.onPrimary,
+                            title = stringResource(R.string.ready_offline),
+                            subtitle = listOfNotNull(
+                                pluralStringResource(R.plurals.n_songs, readyOfflineCount, readyOfflineCount),
+                                readyOfflineBytes.takeIf { it > 0 }?.let(::formatCacheSize),
+                            ).joinToString(" · "),
+                            onClick = onReadyOfflineClick
+                        )
+                    }
+                }
+            }
+        }
+        if (showCount == null && likedSongs.isNotEmpty()) {
             item(key = "liked_hero") {
                 ExpressiveLikedSongsCard(
                     count = likedSongs.size,
@@ -1422,7 +1485,7 @@ fun AllSongsList(
             }
         }
 
-        item(key = "library_shortcuts") {
+        if (showCount == null) item(key = "library_shortcuts") {
             LibraryShortcutsCard(
                 downloadCount = downloadedSongs.size.takeIf { it > 0 },
                 onDownloadsClick = onDownloadsClick,

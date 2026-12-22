@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.rounded.Download
@@ -209,6 +210,9 @@ private val MINI_BUBBLE_COLLAPSE_SCROLL = 56.dp
  * passed, and the pill opening and closing under that read as a twitch.
  */
 private val MINI_BUBBLE_EXPAND_SCROLL = 200.dp
+
+/** With less than this of the Listen now hero left on the page, its player moves into the pill. */
+private val HERO_GONE_BELOW = 160.dp
 
 /**
  * What the Home shell is currently showing. The mode rides along with the tab
@@ -466,11 +470,30 @@ fun HomeScreen(
     // to pop its internal navigation back to the Main landing page.
     var libraryResetSignal by androidx.compose.runtime.remember { mutableIntStateOf(0) }
 
+    // The user's choices for the bar: whether it hides, when it names its
+    // tabs, and which layout music mode has.
+    val homeNavigation by homePreferences.homeNavigation.collectAsState()
+    // The Listen now layout: the playing song leads Home, and one pill holds
+    // the tabs and the player. Its Search is the Explore tab's place.
+    val listenLayout = spotlightHome && !videoMode &&
+        homeNavigation.layout == com.ivor.ivormusic.data.HomeLayout.LISTEN
+    val listenLayoutNow by rememberUpdatedState(listenLayout)
+    // A song started from a list. The Listen now layout already shows it, on
+    // Home's block or in the pill, so the page stays where it is; the other
+    // layouts open the player on it as they always have.
+    val showPlayerAfterTap: () -> Unit = { if (!listenLayoutNow) showPlayerSheet = true }
+
     val rootTab = if (videoMode) videoRootTab else 0
-    val visualTabOrder = if (videoMode) {
-        videoHomeConfiguration.destinationOrder.map(VideoHomeDestination::tabId)
-    } else {
-        listOf(TAB_AIDJ, TAB_HOME, TAB_EXPLORE, TAB_LIBRARY)
+    val visualTabOrder = when {
+        videoMode -> videoHomeConfiguration.destinationOrder.map(VideoHomeDestination::tabId)
+        listenLayout -> listOf(TAB_HOME, TAB_EXPLORE, TAB_AIDJ, TAB_LIBRARY)
+        else -> listOf(TAB_AIDJ, TAB_HOME, TAB_EXPLORE, TAB_LIBRARY)
+    }
+
+    // The old Search tab has no place in the Listen now bar: a stored or
+    // handed-off 2 is that layout's Search.
+    LaunchedEffect(listenLayout, selectedTab) {
+        if (listenLayout && selectedTab == TAB_SEARCH) selectedTab = TAB_EXPLORE
     }
 
     // A destination can be hidden while it is selected (including from the
@@ -581,10 +604,8 @@ fun HomeScreen(
     // Material owns both the offset range and the settle/fling behavior. The
     // toolbar is bottom-centred, so its exit direction is down and the Home
     // shell only needs to forward nested scroll from whichever tab is active.
-    // The user's choices for the bar: whether it hides, and when it names
-    // its tabs.
-    val homeNavigation by homePreferences.homeNavigation.collectAsState()
-    val barHidesOnScroll = homeNavigation.barHidesOnScroll
+    // The Listen now pill stays put: scrolling is what brings the player into it.
+    val barHidesOnScroll = homeNavigation.barHidesOnScroll && !listenLayout
     // A bar told to stay put is brought back if it was away, and everything
     // that follows it (the mini player, the bars floating above) with it.
     LaunchedEffect(barHidesOnScroll) {
@@ -605,7 +626,7 @@ fun HomeScreen(
 
     // Load Explore discovery content the first time the tab opens.
     LaunchedEffect(selectedTab, videoMode) {
-        if (!videoMode && selectedTab == TAB_EXPLORE) {
+        if (!videoMode && !listenLayoutNow && selectedTab == TAB_EXPLORE) {
             viewModel.loadExploreDiscovery()
         }
     }
@@ -692,13 +713,25 @@ fun HomeScreen(
     // Pages opened over the tiled Home: albums, playlists, artists and
     // Explore, each growing out of what was tapped (HomePages.kt).
     val homePages = remember { HomePageStack() }
+    // The same, over the Listen now layout's Search tab.
+    val searchPages = remember { HomePageStack() }
+    // A page asked for from anywhere opens over the tab it was asked on when
+    // that tab can hold one, else over Home.
+    val openPageOverTab: (HomePage) -> Unit = { page ->
+        if (listenLayoutNow && selectedTab == TAB_EXPLORE) {
+            searchPages.push(page)
+        } else {
+            homePages.push(page)
+            if (listenLayoutNow) selectedTab = TAB_HOME
+        }
+    }
     // Where the stepped Home's blocks stand, shared with the player so the
     // bar can stay a bar there and turn into the last block.
     val homeSteps = remember { HomeSteps() }
     val pendingArtistPage by viewModel.pendingArtistPage.collectAsState()
     LaunchedEffect(pendingArtistPage) {
         if (spotlightHome && !videoMode) pendingArtistPage?.let { artist ->
-            homePages.push(HomePage.Artist(artist))
+            openPageOverTab(HomePage.Artist(artist))
             viewModel.consumeArtistPageRequest()
             return@LaunchedEffect
         }
@@ -734,7 +767,7 @@ fun HomeScreen(
     val pendingPlaylistPage by viewModel.pendingPlaylistPage.collectAsState()
     LaunchedEffect(pendingPlaylistPage) {
         if (spotlightHome && !videoMode) pendingPlaylistPage?.let { playlist ->
-            homePages.push(HomePage.Playlist(playlist))
+            openPageOverTab(HomePage.Playlist(playlist))
             viewModel.consumePlaylistPageRequest()
             return@LaunchedEffect
         }
@@ -885,7 +918,10 @@ fun HomeScreen(
     // The bar can be turned off for music on the tiled Home, where a
     // tile leads everywhere the bar did and Back returns Home. With it off
     // there is no rail either, and the page has the whole width.
-    val barShown = homeNavigation.showBar || videoMode || !spotlightHome
+    val barShown = homeNavigation.showBar || videoMode || !spotlightHome || listenLayout
+    // The pill that holds tabs and player both; from a rail's width up the
+    // rail has the tabs, and the player floats on its own as it always has.
+    val playerNav = listenLayout && !useRail && !nonExpressiveNavigationBar
     val contentStartInset = safeStartInset + when {
         !useRail || !barShown -> 0.dp
         nonExpressiveNavigationBar -> HOME_STANDARD_RAIL_RESERVE
@@ -900,6 +936,7 @@ fun HomeScreen(
     val navigationOverlayInset = when {
         useRail -> 0.dp
         nonExpressiveNavigationBar -> 84.dp
+        playerNav -> PLAYER_NAV_MARGIN + PLAYER_NAV_HEIGHT
         else -> 88.dp
     }
     val miniPlayerCollapsedSpacing = when {
@@ -908,13 +945,15 @@ fun HomeScreen(
         // the bar's middle was on, rather than floating above a gap.
         !barShown -> MINI_PLAYER_NO_BAR_SPACING
         nonExpressiveNavigationBar -> 96.dp
+        // Inside the pill, in the room it opens above the tabs.
+        playerNav -> PLAYER_NAV_PLAYER_SPACING
         else -> 100.dp
     }
     // Only the floating toolbar hides on scroll; the standard NavigationBar
     // stays pinned, so there is nothing for the pill to follow there, and a
     // rail never hides.
     val miniPlayerFollowDistancePx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        if (nonExpressiveNavigationBar || useRail || !barShown) 0f
+        if (nonExpressiveNavigationBar || useRail || !barShown || playerNav) 0f
         else (miniPlayerCollapsedSpacing - MINI_PLAYER_RESTING_GAP).toPx()
     }
     val miniPlayerFollowOffsetPx: () -> Float = {
@@ -975,8 +1014,29 @@ fun HomeScreen(
     // the bar is hidden there until a page opens over Home.
     val panelHome = homeSteps.panelShowing && !homePages.anyOpen && selectedTab == TAB_HOME && !videoMode
     val panelHomeNow by rememberUpdatedState(panelHome)
+    // At the top of the Listen now Home the playing song is on the page, so
+    // the pill is tabs alone; the player comes into it as that block scrolls
+    // away, on every other tab, and under a page opened over Home.
+    val heroInView by remember(musicHomeScrollState, bubbleDensity) {
+        val gone = with(bubbleDensity) { HERO_GONE_BELOW.toPx() }
+        androidx.compose.runtime.derivedStateOf {
+            val visible = musicHomeScrollState.layoutInfo.visibleItemsInfo
+            // Not laid out yet is a Home just opening, which opens at its top
+            // unless it was left further down.
+            if (visible.isEmpty()) musicHomeScrollState.firstVisibleItemIndex == 0
+            else visible.any { it.key == LISTEN_HERO_KEY && it.offset + it.size > gone }
+        }
+    }
+    val heroHasPlayer = playerNav && selectedTab == TAB_HOME && homeSteps.heroLanding &&
+        !homePages.anyOpen && heroInView
+    val playerInNav = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (currentSong != null && !heroHasPlayer) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "playerInNav"
+    )
+    val playerNavNow by rememberUpdatedState(playerNav)
     val miniBubbleWanted = when {
-        steppingHome || panelHome -> false
+        steppingHome || panelHome || playerNav -> false
         miniShrink == com.ivor.ivormusic.data.MiniPlayerShrink.NEVER -> false
         miniShrink == com.ivor.ivormusic.data.MiniPlayerShrink.ALWAYS -> true
         else -> miniBubble
@@ -988,6 +1048,9 @@ fun HomeScreen(
     )
     val bottomOverlayInset by androidx.compose.animation.core.animateDpAsState(
         targetValue = when {
+            // The pill grows by the player's room rather than carrying it above itself.
+            playerNav && !hasVideoMiniPlayer ->
+                PLAYER_NAV_MARGIN + if (musicPillVisible) PLAYER_NAV_EXPANDED_HEIGHT else PLAYER_NAV_HEIGHT
             musicPillVisible && hasVideoMiniPlayer -> navigationOverlayInset + 196.dp
             hasVideoMiniPlayer -> navigationOverlayInset + 108.dp
             musicPillVisible -> navigationOverlayInset + 100.dp
@@ -1002,7 +1065,7 @@ fun HomeScreen(
     // music bubble once the pill has closed into it. With the video mini bar
     // up, or a pinned bar or rail, nothing moves and it is the resting inset.
     val overlaysMove by rememberUpdatedState(
-        !nonExpressiveNavigationBar && !useRail && !hasVideoMiniPlayer
+        !nonExpressiveNavigationBar && !useRail && !hasVideoMiniPlayer && !playerNav
     )
     val overlayNavInset by rememberUpdatedState(navigationOverlayInset)
     val overlayHasMusicPill by rememberUpdatedState(musicPillVisible)
@@ -1073,10 +1136,10 @@ fun HomeScreen(
     // dispatch it, so they stay excluded.
     val gestureHaptics = com.ivor.ivormusic.util.rememberKodaHaptics()
     val gestureDensity = LocalDensity.current
-    val gestureTabIds = if (videoMode) {
-        videoHomeConfiguration.orderedVisibleDestinations.map { it.tabId }
-    } else {
-        listOf(TAB_HOME, TAB_EXPLORE, TAB_SEARCH, TAB_LIBRARY)
+    val gestureTabIds = when {
+        videoMode -> videoHomeConfiguration.orderedVisibleDestinations.map { it.tabId }
+        listenLayout -> visualTabOrder
+        else -> listOf(TAB_HOME, TAB_EXPLORE, TAB_SEARCH, TAB_LIBRARY)
     }
     val flickToTab: (towardNext: Boolean) -> Unit = { towardNext ->
         val index = gestureTabIds.indexOf(selectedTab)
@@ -1377,15 +1440,15 @@ fun HomeScreen(
                                                 onSongLongPress = { song -> songOptionsTarget = song },
                                                 onSongClick = { song ->
                                                     playerViewModel.playQueue(songs, song)
-                                                    showPlayerSheet = true
+                                                    showPlayerAfterTap()
                                                 },
                                                 onPlaySongs = { queue, start ->
                                                     playerViewModel.playQueue(queue, start)
-                                                    showPlayerSheet = true
+                                                    showPlayerAfterTap()
                                                 },
                                                 onRecentClick = { song ->
                                                     playerViewModel.playQueue(recentlyPlayed, song)
-                                                    showPlayerSheet = true
+                                                    showPlayerAfterTap()
                                                 },
                                                 // Playlist detail lives in LibraryContent, so
                                                 // Spotlight hands the playlist over and
@@ -1416,7 +1479,7 @@ fun HomeScreen(
                                                 },
                                                 onShuffleSongs = { queue ->
                                                     playerViewModel.playQueueShuffled(queue)
-                                                    showPlayerSheet = true
+                                                    showPlayerAfterTap()
                                                 },
                                                 onOpenDj = { bounds ->
                                                     djOrigin = bounds
@@ -1475,6 +1538,19 @@ fun HomeScreen(
                                                     )
                                                 },
                                                 onRequestedBlockHandled = { com.ivor.ivormusic.MainActivity.pendingHomePage.value = null },
+                                                listenHero = if (!listenLayout) null else { topInset, panel, topBar, heroModifier ->
+                                                    ListenHeroFor(
+                                                        viewModel = playerViewModel,
+                                                        recent = recentlyPlayed,
+                                                        onPlayRecent = { song -> playerViewModel.playQueue(recentlyPlayed, song) },
+                                                        onOpenPlayer = { showPlayerSheet = true },
+                                                        onOpenDj = { selectedTab = TAB_AIDJ },
+                                                        topInset = topInset,
+                                                        panel = panel,
+                                                        topBar = topBar,
+                                                        modifier = heroModifier,
+                                                    )
+                                                },
                                             )
                                             BlockReveal(
                                                 open = djOpen,
@@ -1497,11 +1573,11 @@ fun HomeScreen(
                                                     onBack = { djOpen = false },
                                                     onPlayQueue = { queue, start ->
                                                         playerViewModel.playQueue(queue, start)
-                                                        showPlayerSheet = true
+                                                        showPlayerAfterTap()
                                                     },
                                                     onPlayDjMix = { songs ->
                                                         playerViewModel.playDjMix(songs)
-                                                        showPlayerSheet = true
+                                                        showPlayerAfterTap()
                                                     },
                                                     onDjSessionStarted = { title, seed, recent, liked, voice ->
                                                         playerViewModel.startDjInfiniteSession(
@@ -1510,7 +1586,7 @@ fun HomeScreen(
                                                     },
                                                     onShuffleQueue = { songs ->
                                                         playerViewModel.playQueueShuffled(songs)
-                                                        showPlayerSheet = true
+                                                        showPlayerAfterTap()
                                                     },
                                                     onOpenSettings = onNavigateToAiDjSettings,
                                                     contentPadding = listContentPadding,
@@ -1527,7 +1603,7 @@ fun HomeScreen(
                                                 playerViewModel = playerViewModel,
                                                 isDarkMode = isDarkMode,
                                                 contentPadding = listContentPadding,
-                                                onShowPlayer = { showPlayerSheet = true },
+                                                onShowPlayer = { showPlayerAfterTap() },
                                                 onDownloadsClick = onNavigateToDownloads,
                                                 onStatsClick = onNavigateToStats,
                                                 onOpenAiDjSettings = onNavigateToAiDjSettings,
@@ -1576,7 +1652,7 @@ fun HomeScreen(
                                                 offlineSongs = classicOfflineSongs,
                                                 onOfflineSongClick = { song ->
                                                     playerViewModel.playQueue(classicOfflineSongs, song)
-                                                    showPlayerSheet = true
+                                                    showPlayerAfterTap()
                                                 },
                                                 recentAlbums = classicRecentAlbums,
                                                 onRecentAlbumClick = { album ->
@@ -1602,7 +1678,7 @@ fun HomeScreen(
                                                             val queue = viewModel.recentAlbumQueue(album)
                                                             if (queue.isNotEmpty()) {
                                                                 playerViewModel.playQueue(queue)
-                                                                showPlayerSheet = true
+                                                                showPlayerAfterTap()
                                                             }
                                                         }
                                                     }
@@ -1621,7 +1697,7 @@ fun HomeScreen(
                                                     // Resume from the history rail: the
                                                     // recents are the queue, not the mix.
                                                     playerViewModel.playQueue(recentlyPlayed, song)
-                                                    showPlayerSheet = true
+                                                    showPlayerAfterTap()
                                                 },
                                                 onShowAllInLibrary = { selectedTab = TAB_LIBRARY },
                                                 onSpinClick = {
@@ -1631,12 +1707,12 @@ fun HomeScreen(
                                                 onSongLongPress = { song -> songOptionsTarget = song },
                                                 onSongClick = { song ->
                                                     playerViewModel.playQueue(songs, song)
-                                                    showPlayerSheet = true
+                                                    showPlayerAfterTap()
                                                 },
                                                 onPlayClick = {
                                                     if (songs.isNotEmpty()) {
                                                         playerViewModel.playQueue(songs)
-                                                        showPlayerSheet = true
+                                                        showPlayerAfterTap()
                                                     }
                                                 },
                                                 onProfileClick = onProfileClick,
@@ -1666,7 +1742,7 @@ fun HomeScreen(
                                         contentPadding = listContentPadding,
                                         onPlay = { queue, start ->
                                             playerViewModel.playQueue(queue, start)
-                                            showPlayerSheet = true
+                                            showPlayerAfterTap()
                                         },
                                         onSongLongPress = { song -> songOptionsTarget = song },
                                         onBack = { spinOpen = false }
@@ -1685,12 +1761,12 @@ fun HomeScreen(
                         onSongClick = { song ->
                             // Fallback: Pass all songs to enable Next/Previous navigation
                             playerViewModel.playQueue(songs, song)
-                            showPlayerSheet = true
+                            showPlayerAfterTap()
                         },
                         onPlayQueue = { songList, song ->
                             // Use the visible song list (YouTube results or filtered local songs)
                             playerViewModel.playQueue(songList, song)
-                            showPlayerSheet = true
+                            showPlayerAfterTap()
                         },
                         // Wired explicitly even though the parameter has a
                         // default: the default plays in order, and search
@@ -1699,11 +1775,11 @@ fun HomeScreen(
                         // while working everywhere else.
                         onShuffleQueue = { songList ->
                             playerViewModel.playQueueShuffled(songList)
-                            showPlayerSheet = true
+                            showPlayerAfterTap()
                         },
                         onPlayRadio = { song ->
                             playerViewModel.playSongRadio(song)
-                            showPlayerSheet = true
+                            showPlayerAfterTap()
                         },
                         onVideoClick = { video ->
                             // Navigate to video player screen
@@ -1753,18 +1829,18 @@ fun HomeScreen(
                                 onSongClick = { song: Song ->
                                     // Pass all songs to enable Next/Previous navigation
                                     playerViewModel.playQueue(songs, song)
-                                    showPlayerSheet = true
+                                    showPlayerAfterTap()
                                 },
                                 onPlaylistClick = { playlist: com.ivor.ivormusic.data.PlaylistDisplayItem ->
                                     // Optional: navigate to playlist detail or handled by parent
                                 },
                                 onPlayQueue = { songs: List<Song>, selectedSong: Song? ->
                                     playerViewModel.playQueue(songs, selectedSong)
-                                    showPlayerSheet = true
+                                    showPlayerAfterTap()
                                 },
                                 onPlayDjMix = { songs: List<Song> ->
                                     playerViewModel.playDjMix(songs)
-                                    showPlayerSheet = true
+                                    showPlayerAfterTap()
                                 },
                                 onDjSessionStarted = { title, seed, recent, liked, voice ->
                                     playerViewModel.startDjInfiniteSession(
@@ -1773,7 +1849,7 @@ fun HomeScreen(
                                 },
                                 onShuffleQueue = { songs: List<Song> ->
                                     playerViewModel.playQueueShuffled(songs)
-                                    showPlayerSheet = true
+                                    showPlayerAfterTap()
                                 },
                                 contentPadding = listContentPadding,
                                 viewModel = viewModel,
@@ -1800,11 +1876,45 @@ fun HomeScreen(
                                     else playerViewModel.addToQueue(song)
                                 },
                                 allSongsListState = musicLibraryScrollState,
+                                listenLayout = listenLayout,
                                 resetSignal = libraryResetSignal,
                             )
                         }
                     }
-                    3 -> if (!videoMode) {
+                    3 -> if (!videoMode && listenLayout) {
+                        val searchFaces = rememberBlockFaces()
+                        Box(Modifier.fillMaxSize().noteTouches(searchPages)) {
+                            ListenSearchTab(
+                                viewModel = viewModel,
+                                songs = songs,
+                                localOnly = localOnly,
+                                contentPadding = listContentPadding,
+                                listState = exploreScrollState,
+                                onPlaySongs = { queue, start ->
+                                    playerViewModel.playQueue(queue, start)
+                                    showPlayerAfterTap()
+                                },
+                                onSongLongPress = { song -> songOptionsTarget = song },
+                                onOpenPage = { searchPages.push(it) },
+                            )
+                            HomePageLayers(
+                                stack = searchPages,
+                                faces = searchFaces,
+                                songs = songs,
+                                isLocalLibrary = loadLocalSongs,
+                                viewModel = viewModel,
+                                playerViewModel = playerViewModel,
+                                isDarkMode = isDarkMode,
+                                contentPadding = listContentPadding,
+                                onShowPlayer = { showPlayerAfterTap() },
+                                onDownloadsClick = onNavigateToDownloads,
+                                onStatsClick = onNavigateToStats,
+                                onOpenAiDjSettings = onNavigateToAiDjSettings,
+                                onOpenChannel = onOpenChannel,
+                                onSongLongPress = { song -> songOptionsTarget = song },
+                            )
+                        }
+                    } else if (!videoMode) {
                         // Music mode: the Explore tab (Quick Picks + Artist
                         // Spotlight), separate from Search.
                         val exploreLiked by viewModel.likedSongs.collectAsState()
@@ -1825,7 +1935,7 @@ fun HomeScreen(
                             playlists = viewModel.userPlaylists.collectAsState().value,
                             onPlaySongs = { queue, start ->
                                 playerViewModel.playQueue(queue, start)
-                                showPlayerSheet = true
+                                showPlayerAfterTap()
                             },
                             onSongLongPress = { song -> songOptionsTarget = song },
                             onArtistClick = { artist ->
@@ -1848,7 +1958,7 @@ fun HomeScreen(
                                     .filter { it.artist.equals(artist, ignoreCase = true) }
                                 if (artistSongs.isNotEmpty()) {
                                     playerViewModel.playQueueShuffled(artistSongs)
-                                    showPlayerSheet = true
+                                    showPlayerAfterTap()
                                 }
                             },
                             viewModel = viewModel,
@@ -1944,7 +2054,15 @@ fun HomeScreen(
                             )
                         }
                     }
-                    4 -> if (!videoMode) {
+                    4 -> if (!videoMode && listenLayout) {
+                        ListenDjTab(
+                            viewModel = viewModel,
+                            playerViewModel = playerViewModel,
+                            onOpenSettings = onNavigateToAiDjSettings,
+                            contentPadding = listContentPadding,
+                            listState = aiDjScrollState,
+                        )
+                    } else if (!videoMode) {
                         // Music mode: the AI DJ's own tab. The page renders
                         // directly here with the same AnimatedContent page
                         // transition as every other tab - no Library
@@ -1956,11 +2074,11 @@ fun HomeScreen(
                             showBack = false,
                             onPlayQueue = { queue, start ->
                                 playerViewModel.playQueue(queue, start)
-                                showPlayerSheet = true
+                                showPlayerAfterTap()
                             },
                             onPlayDjMix = { songs ->
                                 playerViewModel.playDjMix(songs)
-                                showPlayerSheet = true
+                                showPlayerAfterTap()
                             },
                             onDjSessionStarted = { title, seed, recent, liked, voice ->
                                 playerViewModel.startDjInfiniteSession(
@@ -1969,7 +2087,7 @@ fun HomeScreen(
                             },
                             onShuffleQueue = { songs ->
                                 playerViewModel.playQueueShuffled(songs)
-                                showPlayerSheet = true
+                                showPlayerAfterTap()
                             },
                             onOpenSettings = onNavigateToAiDjSettings,
                             contentPadding = listContentPadding,
@@ -2079,7 +2197,12 @@ fun HomeScreen(
                     )
                 }
             }
-        } else listOf(
+        } else if (listenLayout) listOf(
+            Triple(TAB_HOME, stringResource(R.string.tab_home), Pair(Icons.Rounded.Home, Icons.Outlined.Home)),
+            Triple(TAB_EXPLORE, stringResource(R.string.tab_search), Pair(Icons.Filled.Search, Icons.Outlined.Search)),
+            Triple(TAB_AIDJ, stringResource(R.string.listen_tab_dj), Pair(Icons.Rounded.GraphicEq, Icons.Rounded.GraphicEq)),
+            Triple(TAB_LIBRARY, stringResource(R.string.tab_library), Pair(Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic))
+        ) else listOf(
             Triple(TAB_AIDJ, stringResource(R.string.aidj_tab_label), Pair(Icons.Rounded.AutoAwesome, Icons.Rounded.AutoAwesome)),
             Triple(TAB_HOME, stringResource(R.string.tab_home), Pair(Icons.Rounded.Home, Icons.Outlined.Home)),
             Triple(TAB_EXPLORE, stringResource(R.string.tab_explore), Pair(Icons.Filled.Explore, Icons.Outlined.Explore)),
@@ -2091,7 +2214,16 @@ fun HomeScreen(
                 // to the landing page, then scroll to top if already there.
                 // Library has sub-routes (Playlist, PodcastDetail, AiDj, ...);
                 // the others scroll.
-                if (index == TAB_LIBRARY) {
+                val openOver = when {
+                    !listenLayout -> null
+                    index == TAB_HOME -> homePages
+                    index == TAB_EXPLORE -> searchPages
+                    else -> null
+                }?.takeIf { it.anyOpen }
+                if (openOver != null) {
+                    navBarHaptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    while (openOver.closeTop()) Unit
+                } else if (index == TAB_LIBRARY) {
                     navBarHaptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     libraryResetSignal++
                 } else if (currentTabScrollState.canScrollBackward) {
@@ -2176,6 +2308,34 @@ fun HomeScreen(
                     )
                 }
             }
+        } else if (playerNav) {
+            // What scrolls up under the pill fades into the page behind it.
+            val pageGround = MaterialTheme.colorScheme.background
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(PLAYER_NAV_MARGIN + PLAYER_NAV_HEIGHT + navBarInset + 28.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to pageGround.copy(alpha = 0f),
+                            0.7f to pageGround.copy(alpha = 0.92f),
+                            1f to pageGround,
+                        )
+                    )
+            )
+            PlayerNavBar(
+                tabs = navTabs.map { (index, label, icons) -> HomeNavTab(index, label, icons.first, icons.second) },
+                selectedTab = selectedTab,
+                scrub = navScrub,
+                labels = homeNavigation.tabLabels,
+                playerFraction = { playerInNav.value },
+                onSelect = selectNavTab,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = PLAYER_NAV_MARGIN, end = PLAYER_NAV_MARGIN, bottom = PLAYER_NAV_MARGIN)
+            )
         } else {
             HorizontalFloatingToolbar(
                 expanded = true,
@@ -2316,6 +2476,7 @@ fun HomeScreen(
             collapsedHiddenFraction = {
                 when {
                     panelHomeNow -> 1f
+                    playerNavNow -> 1f - playerInNav.value.coerceIn(0f, 1f)
                     steppingHomeNow -> homeSteps.morph
                     else -> 0f
                 }
@@ -2845,7 +3006,8 @@ fun TopBarSection(
     videoMode: Boolean = false,
     onVideoModeToggle: (Boolean) -> Unit = {},
     showModeToggle: Boolean = true,
-    modeToggleState: MusicVideoToggleState = rememberMusicVideoToggleState(videoMode)
+    modeToggleState: MusicVideoToggleState = rememberMusicVideoToggleState(videoMode),
+    verticalPadding: Dp = 16.dp,
 ) {
     // The bar's buttons wear the secondary container, not a grey surface
     // tone: on the tinted page a grey button read as part of the background.
@@ -2866,7 +3028,7 @@ fun TopBarSection(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(horizontal = 20.dp, vertical = verticalPadding)
     ) {
         // Profile avatar. Tap opens the switcher; long-press flips straight
         // back to the last profile, which is the whole point of a switcher for

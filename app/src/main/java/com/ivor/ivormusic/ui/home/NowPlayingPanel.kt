@@ -251,7 +251,7 @@ internal fun NowPlayingPanel(
 }
 
 @Composable
-private fun QueueRow(song: Song, ink: Color, onClick: () -> Unit) {
+internal fun QueueRow(song: Song, ink: Color, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

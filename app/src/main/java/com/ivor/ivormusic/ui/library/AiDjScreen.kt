@@ -659,7 +659,7 @@ private fun AiDjBusy(
 }
 
 @Composable
-private fun AiDjNeedsKey(
+internal fun AiDjNeedsKey(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

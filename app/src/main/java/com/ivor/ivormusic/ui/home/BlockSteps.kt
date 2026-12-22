@@ -187,6 +187,9 @@ class HomeSteps {
      */
     var wideLanding by mutableStateOf(false)
 
+    /** The Listen now Home is on screen with nothing open over it, so its own player stands in for the bar's. */
+    var heroLanding by mutableStateOf(false)
+
     /** The bar is hidden behind the unfolded Home's panel. */
     val panelShowing: Boolean get() = wideLanding && !overlayOpen
 

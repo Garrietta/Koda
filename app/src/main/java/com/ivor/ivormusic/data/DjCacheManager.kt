@@ -105,6 +105,8 @@ class DjCacheManager(context: Context) {
                 // buildQueueWithIntros caches each file; we just need the first few.
                 preSynthesizeIntros(m, count = 3)
                 isReady = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Background precompute must never crash the app.
             }

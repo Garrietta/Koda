@@ -188,6 +188,12 @@ fun SpotlightHomeContent(
     /** From the screen's foot to where the unfolded Home ends, with no bar there. */
     wideStepsBottom: androidx.compose.ui.unit.Dp = 0.dp,
     onRequestedBlockHandled: () -> Unit = {},
+    /**
+     * The playing song's block, which leads the Listen now layout; null draws
+     * the tiles. It is given the room to leave for the status bar, whether it
+     * is the unfolded side panel, the bar to carry at its top, and its size.
+     */
+    listenHero: (@Composable (topInset: androidx.compose.ui.unit.Dp, panel: Boolean, topBar: @Composable () -> Unit, modifier: Modifier) -> Unit)? = null,
 ) {
     val isRefreshing by viewModel.isLoading.collectAsState()
 
@@ -241,7 +247,10 @@ fun SpotlightHomeContent(
     LaunchedEffect(openBlock) {
         if (openBlock != null) {
             pageListState.scrollToItem(0)
-        } else if (filter != SpotlightFilter.All && pageListState.layoutInfo.totalItemsCount == 0) {
+        } else if (filter != SpotlightFilter.All && pageListState.layoutInfo.totalItemsCount == 0 &&
+            // On the Listen now Home the filter is the tab that is open.
+            (listenHero == null || filter !in LISTEN_TABS)
+        ) {
             // Restored with a filter but no page open: Home is the blocks.
             onFilterChange(SpotlightFilter.All)
         }
@@ -401,6 +410,7 @@ fun SpotlightHomeContent(
                     songs = quickPicks,
                     onSongClick = { onPlaySongs(quickPicks, it) },
                     onSongLongPress = onSongLongPress,
+                    grouped = listenHero != null && openBlock == null,
                 )
             }
         }
@@ -640,16 +650,20 @@ fun SpotlightHomeContent(
             modifier = Modifier.fillMaxSize(),
         ) {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-            val stepped = maxWidth < WIDE_HOME
-            val withPanel = !stepped && nowPlayingPanel != null && homeSteps != null
+            val listening = listenHero != null
+            val stepped = !listening && maxWidth < WIDE_HOME
+            val listenWide = listening && maxWidth >= WIDE_HOME
+            val withPanel = !listening && !stepped && nowPlayingPanel != null && homeSteps != null
             // Read here, in composition, so a page closing or the search
             // closing recomposes this and hands the steps the new value. Read
             // only inside the SideEffect, those changes were not observed: the
             // steps went on believing a page was open after it had closed, and
             // the bar stayed a bubble over the Now playing block.
             val landing = stepped && !homeSearch.open && openBlock == null
-            val wideLanding = withPanel && openBlock == null
+            val wideLanding = (withPanel || listenWide) && openBlock == null
+            val heroLanding = listening && !listenWide && openBlock == null && openShow == null
             androidx.compose.runtime.SideEffect {
+                homeSteps?.heroLanding = heroLanding
                 homeSteps?.landing = landing
                 homeSteps?.wideLanding = wideLanding
             }
@@ -664,9 +678,76 @@ fun SpotlightHomeContent(
                     onVideoModeToggle = onVideoModeToggle,
                     showModeToggle = showModeToggle,
                     modeToggleState = modeToggleState,
+                    // The hero is tall, so the bar at its top is not.
+                    verticalPadding = if (listening) 8.dp else 16.dp,
                 )
             }
-            if (withPanel && nowPlayingPanel != null) {
+            if (listenHero != null) {
+                val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
+                    ConnectedTabs(
+                        labels = LISTEN_TABS.map { if (it == SpotlightFilter.MusicHome) stringResource(R.string.listen_music) else spotlightFilterLabel(it) },
+                        selected = LISTEN_TABS.indexOf(filter).coerceAtLeast(0),
+                        onSelect = { onFilterChange(LISTEN_TABS[it]) },
+                        modifier = tabsModifier,
+                    )
+                }
+                val shelves: LazyListScope.() -> Unit = {
+                    item(key = "listen-tabs") { tabs(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) }
+                    if (filter == SpotlightFilter.Podcasts) {
+                        item(key = "listen-follow") {
+                            Box(Modifier.padding(start = 16.dp, top = 12.dp)) {
+                                FollowShowPill(
+                                    adding = addShowState is com.ivor.ivormusic.ui.podcast.PodcastsViewModel.AddFeedState.Working,
+                                    prominent = podcastFeeds.isEmpty(),
+                                    onClick = { showAddShow = true },
+                                )
+                            }
+                        }
+                    }
+                    // A tile's page has the filter while it is open, over this one.
+                    if (openBlock == null) pageSections()
+                    item(key = "tail") { Spacer(Modifier.height(24.dp)) }
+                }
+                if (listenWide) {
+                    // Unfolded: the player down one side, in place of the bar's,
+                    // and everything to browse beside it.
+                    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(
+                                start = contentPadding.calculateStartPadding(layoutDirection) + 12.dp,
+                                end = contentPadding.calculateEndPadding(layoutDirection),
+                            ),
+                    ) {
+                        listenHero(
+                            0.dp, true, {},
+                            Modifier
+                                .width((this@BoxWithConstraints.maxWidth * 0.42f).coerceIn(300.dp, 420.dp))
+                                .fillMaxHeight()
+                                .padding(top = contentPadding.calculateTopPadding() + 12.dp, bottom = wideStepsBottom),
+                        )
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentPadding = PaddingValues(top = contentPadding.calculateTopPadding(), bottom = wideStepsBottom + 12.dp),
+                        ) {
+                            item(key = "topbar") { topBar() }
+                            shelves()
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                    ) {
+                        item(key = LISTEN_HERO_KEY) { listenHero(contentPadding.calculateTopPadding(), false, topBar, Modifier) }
+                        shelves()
+                    }
+                }
+            } else if (withPanel && nowPlayingPanel != null) {
                 // Unfolded: the blocks step on the left three quarters, under
                 // the bar and the search, exactly as on a phone but wider, and
                 // the Now playing panel stands down the right quarter in the
@@ -802,7 +883,8 @@ fun SpotlightHomeContent(
         // from it (a result, a place to browse) grow above it, and closing
         // them comes back to the search.
         val searchHistory by viewModel.searchHistory.collectAsState()
-        HomeSearchPage(
+        // The Listen now layout searches in a tab of its own.
+        if (listenHero == null) HomeSearchPage(
             state = homeSearch,
             topInset = contentPadding.calculateTopPadding(),
             bottomInset = contentPadding.calculateBottomPadding(),
@@ -832,6 +914,39 @@ fun SpotlightHomeContent(
                 homeSearch.open = true
             }
         }
+
+        // A show opened from the page slides in over it, in the page's
+        // colors; Back or its own back arrow returns to the page.
+        val showOverPage: @Composable () -> Unit = {
+            var shownShow by remember { mutableStateOf<com.ivor.ivormusic.data.PodcastFeed?>(null) }
+            if (openShow != null) shownShow = openShow
+            androidx.activity.compose.BackHandler(enabled = openShow != null) { openShow = null }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = openShow != null,
+                enter = androidx.compose.animation.slideInHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } +
+                    androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = androidx.compose.animation.slideOutHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) { it } +
+                    androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            ) {
+                shownShow?.let { feed ->
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        // Its own ground, not the hero's, is behind the status bar.
+                        com.ivor.ivormusic.ui.theme.StatusBarAppearance(MaterialTheme.colorScheme.background)
+                        com.ivor.ivormusic.ui.podcast.PodcastDetailScreen(
+                            feed = feed,
+                            onBack = { openShow = null },
+                            onPlayQueue = onPlaySongs,
+                            onShuffleQueue = onShuffleSongs,
+                            contentPadding = PaddingValues(
+                                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                                bottom = contentPadding.calculateBottomPadding(),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        if (listenHero != null && openBlock == null) showOverPage()
 
         val (blockColor, onBlockColor) = pageBlock.colors(MaterialTheme.colorScheme)
         BlockReveal(
@@ -908,33 +1023,7 @@ fun SpotlightHomeContent(
                 pageSections()
                 item(key = "tail") { Spacer(Modifier.height(24.dp)) }
             }
-            // A show opened from the page slides in over it, in the page's
-            // colors; Back or its own back arrow returns to the page.
-            var shownShow by remember { mutableStateOf<com.ivor.ivormusic.data.PodcastFeed?>(null) }
-            if (openShow != null) shownShow = openShow
-            androidx.activity.compose.BackHandler(enabled = openShow != null) { openShow = null }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = openShow != null,
-                enter = androidx.compose.animation.slideInHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } +
-                    androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                exit = androidx.compose.animation.slideOutHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) { it } +
-                    androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-            ) {
-                shownShow?.let { feed ->
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                        com.ivor.ivormusic.ui.podcast.PodcastDetailScreen(
-                            feed = feed,
-                            onBack = { openShow = null },
-                            onPlayQueue = onPlaySongs,
-                            onShuffleQueue = onShuffleSongs,
-                            contentPadding = PaddingValues(
-                                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-                                bottom = contentPadding.calculateBottomPadding(),
-                            ),
-                        )
-                    }
-                }
-            }
+            showOverPage()
           }
         }
     }
@@ -1094,6 +1183,12 @@ private const val SHORTCUT_COUNT = 6
 /* ------------------------------------------------------------------ */
 /* Filters                                                             */
 /* ------------------------------------------------------------------ */
+
+/** The Listen now Home's tabs, in order. */
+internal val LISTEN_TABS = listOf(SpotlightFilter.All, SpotlightFilter.MusicHome, SpotlightFilter.Podcasts, SpotlightFilter.NewReleases)
+
+/** The playing song's block in the Listen now Home's list, so the shell can tell when it has scrolled away. */
+internal const val LISTEN_HERO_KEY = "listen-hero"
 
 /**
  * Deliberately not YouTube Music's mood chips. Those are a browse call, and
@@ -1362,6 +1457,8 @@ private fun SpotlightQuickPicks(
     songs: List<Song>,
     onSongClick: (Song) -> Unit,
     onSongLongPress: ((Song) -> Unit)? = null,
+    /** Each page as one group of segments with a ground of their own, rather than bare rows. */
+    grouped: Boolean = false,
 ) {
     val pages = songs.chunked(QUICK_PICK_ROWS)
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -1377,11 +1474,12 @@ private fun SpotlightQuickPicks(
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                pages[page].forEach { song ->
+                pages[page].forEachIndexed { index, song ->
                     SpotlightQuickPickRow(
                         song = song,
                         onClick = { onSongClick(song) },
-                        onLongClick = onSongLongPress?.let { press -> { press(song) } }
+                        onLongClick = onSongLongPress?.let { press -> { press(song) } },
+                        segment = if (grouped) com.ivor.ivormusic.ui.components.segmentedRowShape(index, pages[page].size) else null,
                     )
                 }
             }
@@ -1419,14 +1517,23 @@ private fun SpotlightQuickPicks(
 private fun SpotlightQuickPickRow(
     song: Song,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    /** The row's outline as one segment of a group, which also gives it a ground; null is a bare row. */
+    segment: androidx.compose.ui.graphics.Shape? = null,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    // In a group, the song that is playing is marked.
+    val playing = segment != null && com.ivor.ivormusic.ui.components.LocalNowPlaying.current.songId == song.id
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(if (playing) RoundedCornerShape(26.dp) else segment ?: RoundedCornerShape(14.dp))
+            .then(
+                if (segment == null) Modifier
+                else Modifier.background(if (playing) scheme.secondaryContainer else scheme.surfaceContainer)
+            )
             .songRowClick(onClick = onClick, onLongClick = onLongClick)
-            .padding(6.dp),
+            .padding(if (segment == null) 6.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

@@ -337,11 +337,20 @@ fun MiniPlayerContent(
                                 },
                                 modifier = Modifier.size(44.dp),
                                 shapes = IconButtonDefaults.shapes(), // Bouncy shape morphing
-                                // The one filled control on the pill, in the strong accent.
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
+                                // The one filled control on the pill: the pill's ink
+                                // with its color showing through, which reads on any
+                                // cover's color. A neutral pill takes the accent.
+                                colors = if (customization.color == MiniPlayerColor.NEUTRAL) {
+                                    IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = contentColor,
+                                        contentColor = MaterialTheme.colorScheme.primaryContainer
+                                    )
+                                }
                             ) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,

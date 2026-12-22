@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -309,6 +310,25 @@ class MainActivity : ComponentActivity() {
                 albumArtUri = themeSong?.let { it.albumArtUri?.toString() ?: it.thumbnailUrl }
             )
 
+            // The last song's color stands in until a cover has been read, so
+            // the app opens in the colors it was left in rather than passing
+            // through the wallpaper's.
+            val colorPreferences = androidx.compose.runtime.remember {
+                com.ivor.ivormusic.data.ThemePreferences(applicationContext)
+            }
+            var lastSongColor by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(
+                    colorPreferences.getLastSongColor()?.let { androidx.compose.ui.graphics.Color(it) }
+                )
+            }
+            androidx.compose.runtime.LaunchedEffect(albumSeed) {
+                albumSeed?.let {
+                    lastSongColor = it
+                    colorPreferences.setLastSongColor(it.toArgb())
+                }
+            }
+            val songColor = if (albumThemeWholeApp && !videoMode) albumSeed ?: lastSongColor else null
+
             IvorMusicTheme(
                 darkTheme = isDarkTheme,
                 colorPalette = colorPalette,
@@ -316,7 +336,7 @@ class MainActivity : ComponentActivity() {
                 uiScale = uiScale,
                 paletteStyle = paletteStyle,
                 statusBarStack = statusBarStack,
-                artworkSeed = albumSeed,
+                artworkSeed = songColor,
                 // Music mode only: in video mode the app keeps its palette, and
                 // a playlist page there tints its accents as it did before.
                 artworkWholeApp = albumThemeWholeApp && !videoMode

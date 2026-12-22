@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.color.utilities.DynamicColor
 import com.google.android.material.color.utilities.Hct
+import com.google.android.material.color.utilities.DynamicScheme
 import com.google.android.material.color.utilities.MaterialDynamicColors
+import com.google.android.material.color.utilities.SchemeContent
 import com.google.android.material.color.utilities.SchemeExpressive
 import com.google.android.material.color.utilities.SchemeFruitSalad
 import com.google.android.material.color.utilities.SchemeMonochrome
@@ -48,6 +50,47 @@ internal fun buildSeedColorScheme(seed: Color, dark: Boolean, style: PaletteStyl
         PaletteStyle.FRUIT_SALAD -> SchemeFruitSalad(source, dark, 0.0)
         PaletteStyle.MONOCHROME -> SchemeMonochrome(source, dark, 0.0)
     }
+    return scheme.toColorScheme()
+}
+
+/** A cover's color is worn no darker or lighter than this, so its blocks stay blocks on either ground. */
+private const val COVER_LOWEST_TONE = 36.0
+private const val COVER_HIGHEST_TONE = 78.0
+
+/**
+ * The app's scheme while a song's colors reach all of it: Material's own
+ * content scheme, which keeps the cover's color as it is in the container
+ * roles rather than shifting it to a pastel or to its loudest tone. A muted
+ * cover gives a muted app and a loud one a loud app. A palette style chosen
+ * by hand still means what it says, and gets the vivid blocks it always had.
+ */
+internal fun buildCoverColorScheme(
+    seed: Color,
+    dark: Boolean,
+    style: PaletteStyle,
+    /** The cover's second color, for the chosen styles that use one. */
+    second: Color? = null,
+): ColorScheme {
+    if (style != PaletteStyle.TONAL_SPOT) {
+        return buildSeedColorScheme(seed, dark, style).withVividRoles(seed, second, dark, style)
+    }
+    val cover = Hct.fromInt(seed.toArgb())
+    val source = Hct.from(cover.hue, cover.chroma, cover.tone.coerceIn(COVER_LOWEST_TONE, COVER_HIGHEST_TONE))
+    return SchemeContent(source, dark, 0.0).toColorScheme().let {
+        // The content scheme's own ink here only just reads, and this
+        // container carries small second lines.
+        it.copy(onSecondaryContainer = it.onSurface)
+    }
+}
+
+/** [buildCoverColorScheme] for callers outside this package. */
+object CoverScheme {
+    fun build(seed: Color, dark: Boolean, style: PaletteStyle, second: Color? = null): ColorScheme =
+        buildCoverColorScheme(seed, dark, style, second)
+}
+
+private fun DynamicScheme.toColorScheme(): ColorScheme {
+    val scheme = this
     val roles = MaterialDynamicColors()
     fun DynamicColor.color(): Color = Color(getArgb(scheme))
     return lightColorScheme(

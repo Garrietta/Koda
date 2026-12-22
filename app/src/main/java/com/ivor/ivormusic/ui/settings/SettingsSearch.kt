@@ -382,10 +382,11 @@ internal fun buildSettingsSearchIndex(
         listOf("album art", "artwork", "background", "blur", "glow")
     ) { onOpenPage(SettingsPage.PLAYER) }
     entry(
-        "spotlight_home", stringResource(R.string.sp_spotlight_home), stringResource(R.string.settings_appearance), Icons.Rounded.Dashboard,
+        "spotlight_home", stringResource(R.string.listen_layout), stringResource(R.string.settings_appearance), Icons.Rounded.Dashboard,
         listOf(
             "home", "home screen", "layout", "shortcuts", "grid", "shelves",
-            "quick picks", "spotify", "feed", "classic home"
+            "quick picks", "spotify", "feed", "classic home", "spotlight", "listen now", "tiles", "blocks",
+            "now playing", "tabs", "carousel"
         )
     ) { onOpenPage(SettingsPage.HOME_NAVIGATION) }
     entry(

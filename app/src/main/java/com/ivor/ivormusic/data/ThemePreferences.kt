@@ -42,7 +42,7 @@ class ThemePreferences(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(
         PREFS_NAME, Context.MODE_PRIVATE
-    )
+    ).also { adoptSongColors(it) }
 
     private val _lyricsConfiguration = MutableStateFlow(readLyricsConfiguration())
     val lyricsConfiguration: StateFlow<LyricsConfiguration> = _lyricsConfiguration.asStateFlow()
@@ -444,7 +444,7 @@ class ThemePreferences(context: Context) {
             KEY_VIDEO_FEED_POSTS, KEY_VIDEO_FEED_LIVE, KEY_VIDEO_FEED_HIDE_WATCHED_HOME ->
                 _videoFeed.value = readVideoFeed()
             KEY_START_TAB, KEY_START_MODE, KEY_NAV_TAB_LABELS, KEY_NAV_BAR_HIDES_ON_SCROLL,
-            KEY_HOME_GREETING, KEY_HOME_ALWAYS_DOWNLOADS ->
+            KEY_HOME_GREETING, KEY_HOME_ALWAYS_DOWNLOADS, KEY_NAV_BAR_SHOWN, KEY_HOME_LAYOUT ->
                 _homeNavigation.value = readHomeNavigation()
             KEY_VIDEO_MODE -> _videoMode.value = getVideoModePreference()
             KEY_HOME_MODE_TOGGLE_ENABLED -> _homeModeToggleEnabled.value = getHomeModeToggleEnabledPreference()
@@ -585,11 +585,31 @@ class ThemePreferences(context: Context) {
         private const val KEY_OLD_DARK_MODE = "dark_mode" // For migration
         private const val KEY_AMOLED_THEME = "amoled_theme"
         private const val KEY_COLOR_PALETTE = "color_palette"
+        private const val KEY_LAST_SONG_COLOR = "last_song_color"
+        private const val KEY_SONG_COLORS_ADOPTED = "song_colors_adopted"
+        private const val KEY_HOME_LAYOUT = "home_layout"
+
+        /** The highest music tab id, the DJ's; see HomeScreen's TAB_ constants. */
+        private const val LAST_MUSIC_TAB = 4
+
+        /**
+         * Once per install: lets go of the fixed Rondo palette and of the
+         * old "player only" reach of album colors, so an existing install
+         * takes its colors from the playing song like a new one. Whatever
+         * is chosen after that stands.
+         */
+        private fun adoptSongColors(prefs: SharedPreferences) {
+            if (prefs.getBoolean(KEY_SONG_COLORS_ADOPTED, false)) return
+            val edit = prefs.edit().putBoolean(KEY_SONG_COLORS_ADOPTED, true)
+                .remove(KEY_ARTWORK_COLORS_WHOLE_APP)
+            if (prefs.getString(KEY_COLOR_PALETTE, null) == "rondo") edit.remove(KEY_COLOR_PALETTE)
+            edit.apply()
+        }
         const val KEY_APP_ICON = "app_icon"
         const val DEFAULT_APP_ICON = "default"
         private const val KEY_PALETTE_STYLE = "palette_style"
-        /** Default palette id: Rondo's own colors. Wallpaper color ("dynamic") is a choice. */
-        const val DEFAULT_COLOR_PALETTE = "rondo"
+        /** Default palette id: the wallpaper's color, worn until a song has given the app its own. */
+        const val DEFAULT_COLOR_PALETTE = "dynamic"
         private const val KEY_LOAD_LOCAL_SONGS = "load_local_songs"
         /** One-shot marker for [migrateLoadLocalSongsDefault]. */
         private const val KEY_LOAD_LOCAL_SONGS_DEFAULT_MIGRATED =
@@ -1382,10 +1402,22 @@ class ThemePreferences(context: Context) {
      * value so that everyone who had album colours off keeps them off, and
      * every existing reader of that switch still means what it meant.
      */
-    // Off unless turned on: the player takes the album's colors and the
-    // rest of the app keeps its own, which is what tells its tiles apart.
+    // On unless turned off: the app has no colors of its own, it wears the
+    // playing song's. [owner's choice, December 2026]
     private fun getArtworkColorsWholeAppPreference(): Boolean =
-        prefs.getBoolean(KEY_ARTWORK_COLORS_WHOLE_APP, false)
+        prefs.getBoolean(KEY_ARTWORK_COLORS_WHOLE_APP, true)
+
+    /**
+     * The color the app last took from a cover, worn until a song says
+     * otherwise: on launch, before the last song is back, and after the
+     * player is cleared. Null before the first song.
+     */
+    fun getLastSongColor(): Int? =
+        if (prefs.contains(KEY_LAST_SONG_COLOR)) prefs.getInt(KEY_LAST_SONG_COLOR, 0) else null
+
+    fun setLastSongColor(argb: Int) {
+        if (getLastSongColor() != argb) prefs.edit().putInt(KEY_LAST_SONG_COLOR, argb).apply()
+    }
 
     fun setArtworkColorsWholeApp(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ARTWORK_COLORS_WHOLE_APP, enabled).apply()
@@ -1559,6 +1591,7 @@ class ThemePreferences(context: Context) {
         showGreeting = prefs.getBoolean(KEY_HOME_GREETING, true),
         alwaysShowDownloads = prefs.getBoolean(KEY_HOME_ALWAYS_DOWNLOADS, false),
         showBar = prefs.getBoolean(KEY_NAV_BAR_SHOWN, true),
+        layout = HomeLayout.fromId(prefs.getString(KEY_HOME_LAYOUT, null)),
     )
 
     fun setHomeNavigation(customization: HomeNavigationCustomization) {
@@ -1570,6 +1603,7 @@ class ThemePreferences(context: Context) {
             .putBoolean(KEY_HOME_GREETING, customization.showGreeting)
             .putBoolean(KEY_HOME_ALWAYS_DOWNLOADS, customization.alwaysShowDownloads)
             .putBoolean(KEY_NAV_BAR_SHOWN, customization.showBar)
+            .putString(KEY_HOME_LAYOUT, customization.layout.id)
             .apply()
         _homeNavigation.value = customization
     }
@@ -1596,20 +1630,21 @@ class ThemePreferences(context: Context) {
         StartTab.LAST -> getLastHomeTab(videoMode)
         StartTab.HOME -> 0
         StartTab.SEARCH -> 1
-        StartTab.LIBRARY -> if (videoMode) VideoHomeDestination.LIBRARY.tabId else 2
+        // Tab 3 in both modes: music's 2 is the old Search tab.
+        StartTab.LIBRARY -> if (videoMode) VideoHomeDestination.LIBRARY.tabId else 3
     }
 
     /** Root Home destination restored after Koda is recreated. */
     fun getLastHomeTab(videoMode: Boolean): Int {
         val key = if (videoMode) KEY_LAST_VIDEO_TAB else KEY_LAST_MUSIC_TAB
-        val lastValidTab = if (videoMode) 3 else 2
+        val lastValidTab = if (videoMode) 3 else LAST_MUSIC_TAB
         return prefs.getInt(key, 0).coerceIn(0, lastValidTab)
     }
 
     /** Music and video keep separate positions because their tab sets differ. */
     fun setLastHomeTab(videoMode: Boolean, tab: Int) {
         val key = if (videoMode) KEY_LAST_VIDEO_TAB else KEY_LAST_MUSIC_TAB
-        val lastValidTab = if (videoMode) 3 else 2
+        val lastValidTab = if (videoMode) 3 else LAST_MUSIC_TAB
         prefs.edit().putInt(key, tab.coerceIn(0, lastValidTab)).apply()
     }
 

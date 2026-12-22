@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Listen now layout: Home, Search, the DJ and the Library. -->
+    <string name="listen_music">Music</string>
+    <string name="listen_moods">Moods</string>
+    <string name="listen_tab_dj">DJ</string>
+    <string name="listen_from_dj">From your DJ</string>
+    <string name="listen_pick_up">Pick up where you left off</string>
+    <string name="listen_play_song">Play %1$s by %2$s</string>
+    <string name="listen_open_dj">Open the DJ</string>
+    <string name="listen_nothing_yet">What do you want to hear?</string>
+    <string name="listen_nothing_yet_sub">Search for a song, or let the DJ start.</string>
+    <string name="listen_history">History</string>
+    <plurals name="listen_n_shows">
+        <item quantity="one">%d show</item>
+        <item quantity="other">%d shows</item>
+    </plurals>
+
+    <string name="listen_dj_settings">DJ settings</string>
+    <string name="listen_dj_new_set">New set</string>
+    <string name="listen_dj_first_set">Make my first set</string>
+    <string name="listen_dj_no_set">Your DJ builds a set from what you play and like.</string>
+    <string name="listen_dj_ready">Today\u2019s set is ready: %1$s</string>
+    <string name="listen_dj_this_is">This is %1$s by %2$s.</string>
+    <string name="listen_dj_this_is_next">This is %1$s by %2$s. %3$s is up next.</string>
+    <string name="listen_dj_working">Building a new set\u2026</string>
+    <string name="listen_dj_working_request">Looking for %1$s\u2026</string>
+    <string name="listen_dj_working_more">Finding more like this\u2026</string>
+    <string name="listen_dj_working_surprise">Finding something different\u2026</string>
+    <string name="listen_dj_working_slower">Slowing things down\u2026</string>
+    <string name="listen_dj_working_faster">Picking up the pace\u2026</string>
+    <string name="listen_dj_error">That didn\u2019t work. Try again in a moment.</string>
+    <string name="listen_dj_more">More like this</string>
+    <string name="listen_dj_surprise">Surprise me</string>
+    <string name="listen_dj_slower">Slower</string>
+    <string name="listen_dj_faster">Faster</string>
+    <string name="listen_dj_ask_hint">Ask for anything, like rainy night jazz</string>
+    <string name="listen_dj_ask_send">Send to the DJ</string>
+    <string name="listen_dj_coming_up">Coming up</string>
+    <string name="listen_dj_in_set">In today\u2019s set</string>
+    <string name="listen_dj_how">How it plays</string>
+    <string name="listen_dj_how_sub">Applies to the next songs the DJ picks</string>
+    <string name="listen_dj_balance">Songs</string>
+    <string name="listen_dj_balance_familiar">Familiar</string>
+    <string name="listen_dj_balance_balanced">Balanced</string>
+    <string name="listen_dj_balance_new">New to me</string>
+    <string name="listen_dj_talk">Talking</string>
+    <string name="listen_dj_talk_never">Never</string>
+    <string name="listen_dj_talk_less">Less</string>
+    <string name="listen_dj_talk_normal">Normal</string>
+    <string name="listen_dj_talk_more">More</string>
+    <string name="listen_dj_past">Past sets</string>
+
+    <string name="listen_layout">Home layout</string>
+    <string name="listen_layout_listen">Listen now</string>
+    <string name="listen_layout_tiles">Tiles</string>
+    <string name="listen_layout_listen_sub">The playing song leads Home, with tabs and the player in one bar</string>
+    <string name="listen_layout_tiles_sub">Large color tiles, each opening a page of its own</string>
+    <string name="listen_layout_classic_sub">A hero and carousels</string>
+    <string name="listen_bar_fixed">The Listen now layout always shows its bar, which holds the player</string>
+</resources>
