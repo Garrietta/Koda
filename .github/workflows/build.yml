@@ -200,7 +200,7 @@ jobs:
         ls -l /dev/kvm; nproc; free -g | head -2; df -h . | tail -1
         yes | "$SDK/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null
         mkdir -p "$ANDROID_AVD_HOME"
-        echo no | "$SDK/avdmanager" create avd --force -n car -k "$IMAGE"
+        echo no | "$SDK/avdmanager" create avd --force -n car -k "$IMAGE" -d automotive_1024p_landscape
         nohup "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 5120 -cores 4 -partition-size 6000 > emulator.log 2>&1 &
         export PATH="$ANDROID_HOME/platform-tools:$PATH"
         for i in $(seq 1 50); do

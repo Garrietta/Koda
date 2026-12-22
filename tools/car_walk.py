@@ -61,8 +61,15 @@ def screen():
     return found
 
 
-def show(name):
+def show(name, expect=()):
+    """Prints the screen, waiting up to 15 s for one of [expect] to be on it."""
+    started = time.time()
     seen = screen()
+    while expect and not any(t in expect for t, _, _ in seen) and time.time() - started < 15:
+        time.sleep(1)
+        seen = screen()
+    if expect:
+        name = f"{name} {time.time() - started:.0f}s"
     print(f"[{name}] " + " / ".join(dict.fromkeys(t.replace("\n", " ") for t, _, _ in seen)))
     OUT.mkdir(exist_ok=True)
     with open(OUT / (re.sub(r"[^A-Za-z0-9]+", "_", name) + ".png"), "wb") as file:
@@ -91,7 +98,7 @@ def tap(text, tries=6):
 def open_app():
     sh("am", "start", "--user", USER, "-W", "-a", "android.car.intent.action.MEDIA_TEMPLATE",
        "--es", "android.car.intent.extra.MEDIA_COMPONENT", SERVICE)
-    time.sleep(6)
+    time.sleep(4)
 
 
 def back():
@@ -126,17 +133,18 @@ def main():
         if not tap(tab["title"], tries=1):
             problems.append(f"no {tab['title']} tab on the screen")
             continue
-        seen = {t for t, _, _ in show(tab["title"])}
+        seen = {t for t, _, _ in show(tab["title"], [row["title"] for row in tab["rows"]])}
         if not any(row["title"] in seen for row in tab["rows"]):
             problems.append(f"{tab['title']} shows none of its rows")
         for menu in [row for row in tab["rows"] if row["menu"]]:
             if not tap(menu["title"]):
                 problems.append(f"{tab['title']} > {menu['title']} is not on the screen")
                 continue
-            inside = {t for t, _, _ in show(f"{tab['title']} {menu['title']}")}
             songs = [row["title"] for row in menu["rows"]]
+            inside = {t for t, _, _ in show(f"{tab['title']} {menu['title']}", songs)}
             if not any(title in inside for title in songs):
                 problems.append(f"{tab['title']} > {menu['title']} opened without its rows")
+                print(sh("cat", "/data/local/tmp/car.xml")[:9000])
             else:
                 title = next(row["title"] for row in menu["rows"] if row["title"] != "Shuffle")
                 tap(title)
@@ -145,7 +153,12 @@ def main():
                     problems.append(f"{menu['title']} > {title} did not play")
                 show(f"playing from {menu['title']}")
             # Start from the tab again: back from the player differs between cars.
-            open_app()
+            for _ in range(4):
+                open_app()
+                if any(t == tab["title"] for t, _, _ in screen()):
+                    break
+                if not tap("Back", tries=1):
+                    back()
             tap(tab["title"], tries=1)
     print("\nPROBLEMS" if problems else "\nNo problems")
     print("\n".join(problems))

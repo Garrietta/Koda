@@ -127,12 +127,13 @@ class CarWalkTest {
         File(context.filesDir, "car_walk.json").writeText(tree.toString())
 
         val controller = MediaController(context, browser.sessionToken)
-        suspend fun play(what: String, title: String?, start: MediaController.TransportControls.() -> Unit) {
-            val before = controller.queue?.hashCode()
+        fun queued() = controller.queue.orEmpty().map { it.description.title.toString() }
+        // [songs] is what should be queued, in any order; [title] what should be playing.
+        suspend fun play(what: String, title: String?, songs: List<String>?, start: MediaController.TransportControls.() -> Unit) {
             controller.transportControls.start()
             val ok = withTimeoutOrNull(15_000) {
-                while (controller.queue.isNullOrEmpty() || controller.queue?.hashCode() == before ||
-                    (title != null && controller.metadata?.description?.title?.toString() != title)
+                while ((songs != null && queued().sorted() != songs.sorted()) ||
+                    controller.metadata?.description?.title?.toString().let { if (title != null) it != title else it !in queued() }
                 ) delay(100)
                 true
             }
@@ -140,6 +141,9 @@ class CarWalkTest {
             Log.i(TAG, "play $what: $now")
             if (ok != true) problems += "$what did not start; the car shows $now"
         }
+        val liked = songs.map { it.title }
+        fun titles(rows: JSONArray) = (0 until rows.length()).map(rows::getJSONObject)
+            .filter { CarBrowseIds.parseSong(it.getString("id")).listId != null }.map { it.getString("title") }
         // One row of every menu, by its id alone.
         suspend fun playIn(rows: JSONArray, path: String) {
             var played = false
@@ -150,13 +154,20 @@ class CarWalkTest {
                 else if (!played || row.getString("id").startsWith("AIDJ") || row.getString("id").startsWith("SHUFFLE")) {
                     val list = CarBrowseIds.parseSong(row.getString("id")).listId
                     if (list != null) played = true
-                    play(here, row.getString("title").takeIf { list != null }) { playFromMediaId(row.getString("id"), null) }
+                    val expected = when (row.getString("title")) {
+                        "Shuffle Liked Songs" -> liked
+                        "Shuffle" -> titles(rows)
+                        "Morning drive" -> liked.takeLast(3)
+                        "Last night" -> liked.take(3)
+                        else -> null
+                    }
+                    play(here, row.getString("title").takeIf { list != null }, expected) { playFromMediaId(row.getString("id"), null) }
                 }
             }
         }
         playIn(tree, "Car")
-        play("by voice: my liked songs", null) { playFromSearch("my liked songs", null) }
-        play("by voice: road trip", "Africa") { playFromSearch("road trip", null) }
+        play("by voice: my liked songs", null, liked) { playFromSearch("my liked songs", null) }
+        play("by voice: road trip", "Africa", null) { playFromSearch("road trip", null) }
         val actions = controller.playbackState?.customActions.orEmpty().map { it.name.toString() }
         Log.i(TAG, "buttons: $actions")
         if (actions.size < 3) problems += "the car shows only these buttons: $actions"
