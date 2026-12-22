@@ -217,7 +217,7 @@ jobs:
       if: always()
       run: |
         tail -30 emulator.log
-        PATH="$ANDROID_HOME/platform-tools:$PATH" timeout 60 adb logcat -d | grep -E "CarWalk|MusicService|AndroidRuntime|FATAL" | tail -150 || true
+        PATH="$ANDROID_HOME/platform-tools:$PATH" timeout 60 adb logcat -d | grep -E " [EWI] (MusicService|YouTube[A-Za-z]*):|FATAL" | grep -v "	at " | cut -c1-260 | tail -160 || true
     - name: Keep the pictures
       if: always()
       uses: actions/upload-artifact@v7

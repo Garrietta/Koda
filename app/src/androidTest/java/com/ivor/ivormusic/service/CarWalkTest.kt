@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
+import android.media.session.PlaybackState
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -69,14 +70,14 @@ class CarWalkTest {
         dj.keepSet(AiDjMix("Last night", songs.take(3).map { AiDjTrack(it, null) }), now - 86_400_000L)
         dj.cacheMix(AiDjMix("Morning drive", songs.takeLast(3).map { AiDjTrack(it, null) }))
         fun episodes(feed: String, count: Int) = (1..count).joinToString(",") {
-            """{"id":"$feed-$it","feedId":"$feed","title":"$feed episode $it","audioUrl":"https://example.com/$feed/$it.mp3","pubDate":${now - it * 86_400_000L},"durationMs":1800000}"""
+            """{"id":"$feed-$it","feedId":"$feed","title":"$feed episode $it","audioUrl":"${if (feed == "news") "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-$it.mp3" else "https://example.com/$feed/$it.mp3"}","pubDate":${now - it * 86_400_000L},"durationMs":1800000}"""
         }
         File(context.filesDir, "podcast_store.json").writeText(
             """{"feeds":[{"id":"news","title":"Daily News","feedUrl":"https://example.com/1"},{"id":"talks","title":"Long Talks","feedUrl":"https://example.com/2"}],"episodes":{"news":[${episodes("news", 4)}],"talks":[${episodes("talks", 2)}]}}""",
         )
         EpisodeProgressRepository(context).apply {
             delay(1_000)
-            saveProgress("news-2", 600_000L, 1_800_000L)
+            saveProgress("news-2", 60_000L, 1_800_000L)
         }
         delay(2_000)
     }
@@ -167,7 +168,17 @@ class CarWalkTest {
         }
         playIn(tree, "Car")
         play("by voice: my liked songs", null, liked) { playFromSearch("my liked songs", null) }
-        play("by voice: road trip", "Africa", null) { playFromSearch("road trip", null) }
+        play("by voice: road trip", "Africa", listOf(songs[3], songs[0], songs[4]).map { it.title }) { playFromSearch("road trip", null) }
+        // Sound, not just a title: an episode comes from an ordinary web server.
+        val daily = tree.getJSONObject(tree.length() - 1).getJSONArray("rows").getJSONObject(0)
+        play("the half-heard episode", daily.getString("title"), null) { playFromMediaId(daily.getString("id"), null) }
+        val heard = withTimeoutOrNull(30_000) {
+            while (controller.playbackState?.state != PlaybackState.STATE_PLAYING) delay(200)
+            delay(4_000)
+            controller.playbackState?.position ?: 0
+        }
+        Log.i(TAG, "the episode is at ${heard?.div(1000)} s, started from 60 s")
+        if (heard == null || heard < 60_000) problems += "the episode did not carry on: $heard"
         val actions = controller.playbackState?.customActions.orEmpty().map { it.name.toString() }
         Log.i(TAG, "buttons: $actions")
         if (actions.size < 3) problems += "the car shows only these buttons: $actions"

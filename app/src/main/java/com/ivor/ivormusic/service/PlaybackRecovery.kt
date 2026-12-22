@@ -101,7 +101,7 @@ internal class PlaybackRecovery(
         // refused. The player stays on this song: skipping or tapping another
         // one still resolves it, and after the verdict expires this retries
         // normally.
-        if (uri?.scheme == "error" && YouTubeRepository.isBotCheckVerdictActive()) {
+        if (uri?.scheme == "error" && !MusicStreamResolver.isEpisode(videoId) && YouTubeRepository.isBotCheckVerdictActive()) {
             KLog.w(TAG, "Error: $videoId refused by YouTube's bot check; not retrying or skipping")
             announce(currentItem, MusicService.FAILURE_REFUSED)
             return
@@ -139,7 +139,7 @@ internal class PlaybackRecovery(
         // them, for every song]. Left out of this check, such a token was
         // re-resolved twice into the same refusal and the song skipped, and so
         // was each song after it for the token's whole TTL.
-        val isVisitorDataForbidden = httpResponseCode(error) == 403
+        val isVisitorDataForbidden = httpResponseCode(error) == 403 && !MusicStreamResolver.isEpisode(videoId)
         val forbiddenUrl = if (isVisitorDataForbidden) httpFailureUrl(error) else null
         val maxRetries = when {
             isVisitorDataForbidden -> MAX_FORBIDDEN_RETRIES
@@ -295,6 +295,7 @@ internal class PlaybackRecovery(
         for (index in 0 until player.mediaItemCount) {
             if (index == playingIndex) continue
             val item = player.getMediaItemAt(index)
+            if (MusicStreamResolver.isEpisode(item.mediaId)) continue
             val uri = item.localConfiguration?.uri ?: continue
             if (uri.scheme != "http" && uri.scheme != "https") continue
             val url = uri.toString()

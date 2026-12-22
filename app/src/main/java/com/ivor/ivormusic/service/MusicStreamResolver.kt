@@ -3,6 +3,7 @@ package com.ivor.ivormusic.service
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import com.ivor.ivormusic.data.CacheManager
+import com.ivor.ivormusic.data.EpisodeProgressRepository
 import com.ivor.ivormusic.data.Song
 import com.ivor.ivormusic.data.YouTubeRepository
 import com.ivor.ivormusic.util.KLog
@@ -32,6 +33,7 @@ internal class MusicStreamResolver(
     private val downloadedSongs: () -> List<Song>,
     private val cacheEnabled: () -> Boolean,
     private val cachedSong: (videoId: String) -> Song?,
+    private val episodeUri: suspend (mediaId: String) -> Uri? = { null },
     singleFlight: DeferredSingleFlight<String, MediaItem>? = null,
 ) {
     // Work is published before it starts so cache hits may complete
@@ -97,6 +99,17 @@ internal class MusicStreamResolver(
         if (downloaded != null && downloaded.uri != null) {
             KLog.d(TAG, "Resolution: Found download for $videoId")
             return withUri(originalItem, downloaded.uri, downloaded.duration)
+        }
+
+        // An episode plays from its own address, which YouTube knows nothing
+        // about. [scar, December 2026] A dropped connection sent it through the
+        // steps below, which put an error URI where the address had been, so
+        // one weak signal ended the episode for good.
+        if (isEpisode(videoId)) {
+            val own = originalItem.localConfiguration?.uri
+                ?.takeIf { it.scheme?.startsWith("http") == true && !it.toString().startsWith(PLACEHOLDER_PREFIX) }
+            val uri = own ?: episodeUri(videoId) ?: Uri.parse("error://resolution_failed/$videoId")
+            return withUri(originalItem, uri)
         }
 
         // 2. Cache (Memory) — only while the underlying googlevideo URL is
@@ -195,6 +208,10 @@ internal class MusicStreamResolver(
 
     companion object {
         private const val TAG = "MusicService"
+
+        /** Whether [mediaId] is a podcast episode rather than something YouTube has. */
+        fun isEpisode(mediaId: String): Boolean =
+            mediaId.startsWith(EpisodeProgressRepository.PODCAST_SONG_ID_PREFIX)
 
         /** A YouTube row not yet resolved; what the queue holds until a stream is known. */
         const val PLACEHOLDER_PREFIX = "https://placeholder.ivormusic/"

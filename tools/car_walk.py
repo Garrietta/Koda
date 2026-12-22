@@ -42,7 +42,7 @@ def instrument(method):
         problems.append(f"{method} failed")
 
 
-def screen():
+def screen(titles=False):
     """[(text, x, y)] of what is on the screen, top to bottom."""
     for _ in range(4):
         sh("uiautomator", "dump", "/data/local/tmp/car.xml")
@@ -55,6 +55,9 @@ def screen():
     found = []
     for node in ET.fromstring(raw).iter("node"):
         words = node.get("text") or node.get("content-desc")
+        # A song's second line can read the same as another row's title.
+        if titles and "subtitle" in node.get("resource-id", ""):
+            continue
         box = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
         if words and len(box) == 4:
             found.append((words, (box[0] + box[2]) // 2, (box[1] + box[3]) // 2))
@@ -85,7 +88,7 @@ def tap(text, tries=6):
     """Taps the row reading [text], scrolling down to it. False if it is not there."""
     w, h = width()
     for _ in range(tries):
-        for words, x, y in screen():
+        for words, x, y in screen(titles=True):
             if words == text:
                 sh("input", "tap", str(x), str(y))
                 time.sleep(3)
@@ -104,6 +107,16 @@ def open_app():
 def back():
     sh("input", "keyevent", "4")
     time.sleep(2)
+
+
+def home(tab):
+    for _ in range(4):
+        open_app()
+        if any(t == tab["title"] for t, _, _ in screen()):
+            break
+        if not tap("Back", tries=1):
+            back()
+    tap(tab["title"], tries=1)
 
 
 def playing():
@@ -129,6 +142,7 @@ def main():
     if not any(t == "Library" for t, _, _ in first):
         problems.append("the car's screen did not open on Rondo")
         print(sh("dumpsys", "activity", "activities")[:3000])
+    shown_player = False
     for tab in tree:
         if not tap(tab["title"], tries=1):
             problems.append(f"no {tab['title']} tab on the screen")
@@ -136,6 +150,16 @@ def main():
         seen = {t for t, _, _ in show(tab["title"], [row["title"] for row in tab["rows"]])}
         if not any(row["title"] in seen for row in tab["rows"]):
             problems.append(f"{tab['title']} shows none of its rows")
+        for row in tab["rows"]:
+            # What a tab plays by itself: the DJ's sets, Shuffle Liked Songs.
+            if row["menu"] or "|" in row["id"] and not row["id"].startswith("SHUFFLE"):
+                continue
+            before = playing()
+            if not tap(row["title"]):
+                problems.append(f"{tab['title']} > {row['title']} is not on the screen")
+            else:
+                print(f"    tapped {row['title']}: {before} -> {playing()}")
+            home(tab)
         for menu in [row for row in tab["rows"] if row["menu"]]:
             if not tap(menu["title"]):
                 problems.append(f"{tab['title']} > {menu['title']} is not on the screen")
@@ -144,7 +168,6 @@ def main():
             inside = {t for t, _, _ in show(f"{tab['title']} {menu['title']}", songs)}
             if not any(title in inside for title in songs):
                 problems.append(f"{tab['title']} > {menu['title']} opened without its rows")
-                print(sh("cat", "/data/local/tmp/car.xml")[:9000])
             else:
                 title = next(row["title"] for row in menu["rows"] if row["title"] != "Shuffle")
                 tap(title)
@@ -152,14 +175,13 @@ def main():
                 if title not in playing():
                     problems.append(f"{menu['title']} > {title} did not play")
                 show(f"playing from {menu['title']}")
+                if not shown_player:
+                    shown_player = True
+                    for node in ET.fromstring(sh("cat", "/data/local/tmp/car.xml")).iter("node"):
+                        if node.get("resource-id"):
+                            print("      ", node.get("resource-id").split("/")[-1], repr(node.get("text")), node.get("bounds"))
             # Start from the tab again: back from the player differs between cars.
-            for _ in range(4):
-                open_app()
-                if any(t == tab["title"] for t, _, _ in screen()):
-                    break
-                if not tap("Back", tries=1):
-                    back()
-            tap(tab["title"], tries=1)
+            home(tab)
     print("\nPROBLEMS" if problems else "\nNo problems")
     print("\n".join(problems))
     sys.exit(1 if problems else 0)

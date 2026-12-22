@@ -188,6 +188,7 @@ class MusicService : MediaLibraryService() {
         downloadedSongs = { downloadRepository.downloadedSongs.value },
         cacheEnabled = { isCacheEnabled },
         cachedSong = { browseTree.cachedSong(it) },
+        episodeUri = { browseTree.findSong(it)?.uri },
     )
 
     /** See [StreamCacheWarmer]. */
