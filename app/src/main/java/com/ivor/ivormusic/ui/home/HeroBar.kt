@@ -118,7 +118,7 @@ internal fun heroPartWay(at: Float, range: Float): Boolean = range > 0f && at > 
 
 /** How far the block at the top of [list] has closed. Read in layout and drawing, never in composition. */
 @Stable
-internal class HeroCollapse(val list: LazyListState, private val density: Density, val topInset: Dp) {
+class HeroCollapse internal constructor(val list: LazyListState, private val density: Density, val topInset: Dp) {
     val height: Dp = topInset + BAR_HEIGHT
 
     private fun px(dp: Dp) = with(density) { dp.toPx() }
