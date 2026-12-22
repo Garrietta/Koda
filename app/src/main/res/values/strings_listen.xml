@@ -8,6 +8,7 @@
     <string name="listen_pick_up">Pick up where you left off</string>
     <string name="listen_play_song">Play %1$s by %2$s</string>
     <string name="listen_open_dj">Open the DJ</string>
+    <string name="listen_show_player">Show the player</string>
     <string name="listen_nothing_yet">What do you want to hear?</string>
     <string name="listen_nothing_yet_sub">Search for a song, or let the DJ start.</string>
     <string name="listen_history">History</string>

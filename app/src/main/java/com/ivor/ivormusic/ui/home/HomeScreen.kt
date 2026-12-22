@@ -1538,7 +1538,7 @@ fun HomeScreen(
                                                     )
                                                 },
                                                 onRequestedBlockHandled = { com.ivor.ivormusic.MainActivity.pendingHomePage.value = null },
-                                                listenHero = if (!listenLayout) null else { topInset, panel, topBar, heroModifier ->
+                                                listenHero = if (!listenLayout) null else { topInset, panel, topBar, heroModifier, collapse ->
                                                     ListenHeroFor(
                                                         viewModel = playerViewModel,
                                                         recent = recentlyPlayed,
@@ -1549,6 +1549,7 @@ fun HomeScreen(
                                                         panel = panel,
                                                         topBar = topBar,
                                                         modifier = heroModifier,
+                                                        collapse = collapse,
                                                     )
                                                 },
                                             )

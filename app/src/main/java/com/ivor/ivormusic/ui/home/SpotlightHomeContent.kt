@@ -191,9 +191,10 @@ fun SpotlightHomeContent(
     /**
      * The playing song's block, which leads the Listen now layout; null draws
      * the tiles. It is given the room to leave for the status bar, whether it
-     * is the unfolded side panel, the bar to carry at its top, and its size.
+     * is the unfolded side panel, the bar to carry at its top, its size, and
+     * how far it has closed into the top bar.
      */
-    listenHero: (@Composable (topInset: androidx.compose.ui.unit.Dp, panel: Boolean, topBar: @Composable () -> Unit, modifier: Modifier) -> Unit)? = null,
+    listenHero: (@Composable (topInset: androidx.compose.ui.unit.Dp, panel: Boolean, topBar: @Composable () -> Unit, modifier: Modifier, collapse: HeroCollapse?) -> Unit)? = null,
 ) {
     val isRefreshing by viewModel.isLoading.collectAsState()
 
@@ -727,6 +728,7 @@ fun SpotlightHomeContent(
                                 .width((this@BoxWithConstraints.maxWidth * 0.42f).coerceIn(300.dp, 420.dp))
                                 .fillMaxHeight()
                                 .padding(top = contentPadding.calculateTopPadding() + 12.dp, bottom = wideStepsBottom),
+                            null,
                         )
                         LazyColumn(
                             state = listState,
@@ -738,14 +740,20 @@ fun SpotlightHomeContent(
                         }
                     }
                 } else {
+                    val topInset = contentPadding.calculateTopPadding()
+                    val collapse = rememberHeroCollapse(listState, topInset)
+                    val fling = rememberHeroFling(collapse)
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                        flingBehavior = fling,
                     ) {
-                        item(key = LISTEN_HERO_KEY) { listenHero(contentPadding.calculateTopPadding(), false, topBar, Modifier) }
+                        item(key = LISTEN_HERO_KEY) { listenHero(topInset, false, topBar, Modifier, collapse) }
                         shelves()
                     }
+                    // The block's last form, over the page once it has scrolled up to it.
+                    Box(Modifier.fillMaxSize()) { HeroBar(collapse, fling) }
                 }
             } else if (withPanel && nowPlayingPanel != null) {
                 // Unfolded: the blocks step on the left three quarters, under

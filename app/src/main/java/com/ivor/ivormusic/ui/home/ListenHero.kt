@@ -130,6 +130,8 @@ internal fun ListenHeroFor(
     panel: Boolean,
     topBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    /** The block's closing into Home's top bar; null where it stands still. */
+    collapse: HeroCollapse? = null,
 ) {
     val song by viewModel.currentSong.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
@@ -179,6 +181,7 @@ internal fun ListenHeroFor(
         panel = panel,
         topBar = topBar,
         modifier = modifier,
+        collapse = collapse,
     )
 }
 
@@ -209,19 +212,32 @@ internal fun ListenHero(
     panel: Boolean,
     topBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    /** The block's closing into Home's top bar; null where it stands still. */
+    collapse: HeroCollapse? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val ground = scheme.primaryContainer
     val ink = scheme.onPrimaryContainer
-    // The status bar stands on this block while it is at the top of the page.
-    if (!panel) com.ivor.ivormusic.ui.theme.StatusBarAppearance(ground)
     val playing = cards.firstOrNull { it.distance == 0 }?.song
     val windowHeight = com.ivor.ivormusic.ui.theme.windowDpSize().height
     Column(
         modifier
             .fillMaxWidth()
-            .clip(if (panel) RoundedCornerShape(36.dp) else RoundedCornerShape(bottomStart = 44.dp, bottomEnd = 44.dp))
+            .then(
+                if (panel) {
+                    Modifier.clip(RoundedCornerShape(36.dp))
+                } else {
+                    // In the layer block, so the corners follow the scroll without a recomposition.
+                    Modifier.graphicsLayer {
+                        val corner = collapse?.corner ?: HERO_CORNER.toPx()
+                        shape = RoundedCornerShape(0f, 0f, corner, corner)
+                        clip = true
+                    }
+                },
+            )
             .background(ground)
+            // Inside the block's color: the contents fade into it as it closes.
+            .graphicsLayer { alpha = collapse?.contents ?: 1f }
             .padding(top = topInset, bottom = 18.dp),
     ) {
         // Everything on the block is drawn in a scheme made from its two colors.
