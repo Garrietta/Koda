@@ -105,6 +105,8 @@ class EpisodeProgressRepository(context: Context) {
      */
     fun saveProgress(episodeId: String, positionMs: Long, durationMs: Long) {
         if (episodeId.isBlank() || durationMs <= 0) return
+        // What was listened to is history, and private listening leaves none.
+        if (IncognitoMode.isEnabled(appContext)) return
         val pos = positionMs.coerceAtLeast(0L)
         val completed = pos >= durationMs - COMPLETED_REMAINING_MS
         val entry = EpisodeProgress(

@@ -29,24 +29,35 @@ class MusicServiceBrowserTest {
         val callback: MediaLibrarySession.Callback
         init {
             set("serviceScope", ownedScope)
-            // A single tapped song is first looked for in the likes (to queue
-            // the rest of them after it); the service has no context to open
-            // the real store with, so it gets an empty one.
-            val likes = mock(com.ivor.ivormusic.data.LikedSongsRepository::class.java)
-            `when`(likes.likedSongs).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(emptyList()))
-            set("likedSongsRepository\$delegate", lazyOf(likes))
-            // Nothing these tests reach loads from a repository: every answer is in the caches.
-            val unused: () -> Nothing = { error("not reached in these tests") }
+            // Nothing here signs in, and the only songs are the ones put in the caches.
+            val nothing: suspend () -> Nothing = { error("not reached in these tests") }
             set("browseTree", MusicBrowseTree(
-                context = service,
+                // Only for the words on the rows, which these tests do not read.
+                context = mock(android.content.Context::class.java) { call ->
+                    if (call.method.returnType == String::class.java) "text" else RETURNS_DEFAULTS.answer(call)
+                },
                 mainScope = ownedScope,
                 ioScope = ownedScope,
-                youtube = unused,
-                downloadedSongs = unused,
-                likedSongs = unused,
-                statsRepository = unused,
-                songRepository = unused,
-                preferences = unused,
+                sources = MusicBrowseSources(
+                    downloadedSongs = { emptyList() },
+                    deviceLikes = { emptyList() },
+                    signedIn = { false },
+                    savedAccountLikes = nothing,
+                    accountLikes = nothing,
+                    recommendations = nothing,
+                    devicePlaylists = { emptyList() },
+                    savedPlaylists = { emptyList() },
+                    accountPlaylists = nothing,
+                    hiddenPlaylistIds = { emptySet() },
+                    playlistSongs = { error("not reached in these tests") },
+                    downloadedPlaylists = { emptyList() },
+                    history = { emptyList() },
+                    deviceSongs = { null },
+                    search = { error("not reached in these tests") },
+                    podcasts = { error("no podcasts in these tests") },
+                    episodeProgress = { emptyMap() },
+                    dj = { error("no DJ in these tests") },
+                ),
                 notifyChildrenChanged = { _, _ -> },
                 songCache = songs,
                 localSongCache = songs,
@@ -86,19 +97,23 @@ class MusicServiceBrowserTest {
                 SessionCommand.COMMAND_CODE_LIBRARY_SEARCH,
                 SessionCommand.COMMAND_CODE_LIBRARY_GET_SEARCH_RESULT,
             )) assertTrue("missing command $command", result.availableSessionCommands.contains(command))
+            // Each of the car's own buttons needs its command granted, or it is not drawn.
+            for (action in listOf(MusicService.CMD_TOGGLE_SHUFFLE, MusicService.CMD_CYCLE_REPEAT, MusicService.CMD_TOGGLE_LIKE)) {
+                assertTrue("missing $action", result.availableSessionCommands.commands.any { it.customAction == action })
+            }
         } } finally { if (previous == null) unsafe.putObject(base, offset, null) }
     }
 
     @Test fun `search signals legacy completion and retains results per query`() = runBlocking {
         Fixture(this).use { f ->
-            f.songs.get("SEARCH:first") { listOf(Song("a", "A", "Artist", "Album", 1000, source = SongSource.YOUTUBE)) }
-            f.songs.get("SEARCH:second") { emptyList() }
+            f.songs.get(CarBrowseIds.search("first")) { listOf(Song("a", "A", "Artist", "Album", 1000, source = SongSource.YOUTUBE)) }
+            f.songs.get(CarBrowseIds.search("second")) { emptyList() }
             assertEquals(LibraryResult.RESULT_SUCCESS, f.callback.onSearch(f.session, f.browser, "first", null).await().resultCode)
             f.callback.onSearch(f.session, f.browser, "second", null).await()
             verify(f.session).notifySearchResultChanged(f.browser, "first", 1, null)
             verify(f.session).notifySearchResultChanged(f.browser, "second", 0, null)
             val result = f.callback.onGetSearchResult(f.session, f.browser, "first", 0, Int.MAX_VALUE, null).await()
-            assertEquals(listOf("a"), result.value!!.map { it.mediaId })
+            assertEquals(listOf("a"), result.value!!.map { CarBrowseIds.songId(it.mediaId) })
         }
     }
 

@@ -17,12 +17,20 @@ class LibraryCache(private val context: Context) {
     private val cacheFile: File
         get() = File(context.cacheDir, "library_cache.json")
 
+    /** The profile [cacheFile] belongs to: likes are one profile's, and the file outlives a switch. */
+    private val ownerFile: File
+        get() = File(context.cacheDir, "library_cache_owner")
+
+    private fun activeProfile(): String = ProfileManager.requireActiveProfileId(context)
+
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun loadCachedLikedSongs(): List<Song> = withContext(Dispatchers.IO) {
         try {
             val file = cacheFile
             if (!file.exists()) return@withContext emptyList()
+            // A file from before owners were noted is taken as this profile's, as it was then.
+            if (ownerFile.exists() && ownerFile.readText() != activeProfile()) return@withContext emptyList()
             val text = file.readText()
             json.decodeFromString<List<Song>>(text)
         } catch (e: Exception) {
@@ -33,6 +41,7 @@ class LibraryCache(private val context: Context) {
     suspend fun saveLikedSongs(songs: List<Song>) = withContext(Dispatchers.IO) {
         try {
             cacheFile.writeText(json.encodeToString(songs))
+            ownerFile.writeText(activeProfile())
         } catch (e: Exception) {
             // Cache write failures are non-fatal
         }

@@ -67,7 +67,7 @@ class MediaBrowseCacheTest {
             var now = 0L
             val updates = AtomicInteger()
             val cache = MediaBrowseCache<String, String>(scope, ttlMs = 10, now = { now },
-                onUpdated = { _, _ -> updates.incrementAndGet() })
+                onUpdated = { updates.incrementAndGet() })
             assertEquals("old", cache.get("home") { "old" })
             now = 20
             val release = CompletableDeferred<Unit>()

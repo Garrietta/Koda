@@ -18,8 +18,15 @@ internal class MediaBrowseCache<K : Any, V : Any>(
     private val maxEntries: Int = 64,
     private val now: () -> Long = System::currentTimeMillis,
     private val ttlForValue: (V) -> Long = { ttlMs },
-    private val onUpdated: (K, V) -> Unit = { _, _ -> },
+    private val onUpdated: (Update<K, V>) -> Unit = { },
 ) {
+    /**
+     * A finished load. [previous] is what it replaced, null for a first load,
+     * and [late] says it took longer than anyone waits, so whoever asked for
+     * it was already told it failed.
+     */
+    data class Update<K, V>(val key: K, val value: V, val previous: V?, val late: Boolean)
+
     private data class Entry<V>(val value: V, val writtenAt: Long)
     private val lock = Any()
     private var generation = 0L
@@ -40,14 +47,17 @@ internal class MediaBrowseCache<K : Any, V : Any>(
             }
             active[key] ?: run {
                 val startedIn = generation
+                val startedAt = now()
                 scope.async(start = CoroutineStart.LAZY) {
                     val value = permits.withPermit {
                         currentCoroutineContext().ensureActive()
                         loader()
                     }
                     currentCoroutineContext().ensureActive()
+                    var previous: V? = null
                     val published = synchronized(lock) {
                         if (generation != startedIn) false else {
+                            previous = entries[key]?.value
                             entries[key] = Entry(value, now())
                             while (entries.size > maxEntries) {
                                 entries.remove(entries.keys.first())
@@ -55,7 +65,7 @@ internal class MediaBrowseCache<K : Any, V : Any>(
                             true
                         }
                     }
-                    if (published) onUpdated(key, value)
+                    if (published) onUpdated(Update(key, value, previous, now() - startedAt >= timeoutMs))
                     value
                 }.also { created ->
                     active[key] = created
@@ -72,6 +82,12 @@ internal class MediaBrowseCache<K : Any, V : Any>(
         // The loader belongs to the service scope, not this timeout's child job.
         // Repeated requests join it rather than starting more blocking HTTP calls.
         return withTimeout(timeoutMs) { work.await() }
+    }
+
+    /** Have the next request for [key] load it again, keeping what is there to answer with meanwhile. */
+    fun expire(key: K) = synchronized(lock) {
+        entries[key]?.let { entries[key] = it.copy(writtenAt = Long.MIN_VALUE / 2) }
+        Unit
     }
 
     fun clear() {

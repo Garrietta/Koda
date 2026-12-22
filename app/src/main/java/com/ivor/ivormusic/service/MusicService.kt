@@ -10,7 +10,6 @@ import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -37,14 +36,11 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.ivor.ivormusic.MainActivity
 import android.media.audiofx.AudioEffect
-import com.ivor.ivormusic.data.AiDjRepository
 import com.ivor.ivormusic.data.isStaleDjIntro
 import com.ivor.ivormusic.data.CacheManager
-import com.ivor.ivormusic.data.DjVoiceRepository
 import com.ivor.ivormusic.data.DownloadRepository
 import com.ivor.ivormusic.data.EpisodeProgressRepository
 import com.ivor.ivormusic.data.PodcastRepository
-import com.ivor.ivormusic.data.NotificationArtworkLoader
 import com.ivor.ivormusic.data.AudioProfileStore
 import com.ivor.ivormusic.data.TrackLoudnessStore
 import com.ivor.ivormusic.data.LikeStatus
@@ -74,6 +70,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,6 +110,12 @@ class MusicService : MediaLibraryService() {
     private val statsRepository by lazy { StatsRepository(this) }
     private val songRepository by lazy { SongRepository(this) }
     private val podcastRepository by lazy { PodcastRepository(this) }
+    private val episodeProgressRepository by lazy { EpisodeProgressRepository(this) }
+    private val playlistRepository by lazy { com.ivor.ivormusic.data.PlaylistRepository(this) }
+    private val savedPlaylistsRepository by lazy { com.ivor.ivormusic.data.SavedPlaylistsRepository(this) }
+    private val hiddenPlaylistsRepository by lazy { com.ivor.ivormusic.data.HiddenPlaylistsRepository(this) }
+    private val notInterested by lazy { com.ivor.ivormusic.data.NotInterestedRepository(this) }
+    private val libraryCache by lazy { com.ivor.ivormusic.data.LibraryCache(this) }
     private val transitionFilters = ConcurrentHashMap<ExoPlayer, TransitionFilterAudioProcessor>()
 
     // --- Scopes ---
@@ -123,18 +129,53 @@ class MusicService : MediaLibraryService() {
     // use, from the scopes above, after onCreate has set up what they read.
     // The browse tree and the resolver are plain fields, which tests replace.
 
+    /** See [CarDj]. */
+    private val carDj: CarDj by lazy {
+        StoredCarDj(
+            context = this,
+            scope = resolveScope,
+            history = { statsRepository.loadHistory() },
+            liked = { withContext(Dispatchers.Main) { browseTree.songsOf(CarBrowseIds.LIKED) } },
+        )
+    }
+
     /** See [MusicBrowseTree]. */
     private val browseTree = MusicBrowseTree(
         context = this,
         mainScope = serviceScope,
         ioScope = resolveScope,
-        youtube = { youtubeRepository },
-        downloadedSongs = { downloadRepository.downloadedSongs.value },
-        likedSongs = { likedSongsRepository.likedSongs.value },
-        statsRepository = { statsRepository },
-        songRepository = { songRepository },
-        preferences = { themePreferences },
-        podcasts = { podcastRepository },
+        sources = MusicBrowseSources(
+            downloadedSongs = { downloadRepository.downloadedSongs.value },
+            deviceLikes = { likedSongsRepository.likedSongs.value },
+            signedIn = { youtubeRepository.isLoggedIn() },
+            savedAccountLikes = { libraryCache.loadCachedLikedSongs() },
+            accountLikes = ::loadAccountLikes,
+            recommendations = { notInterested.filterSongs(youtubeRepository.getRecommendations()) },
+            devicePlaylists = {
+                withContext(Dispatchers.IO) {
+                    // The app's screens write playlists through an instance of their own.
+                    playlistRepository.refreshPlaylists()
+                    playlistRepository.userPlaylists.value
+                }
+            },
+            savedPlaylists = { savedPlaylistsRepository.savedPlaylists.value.map { it.toDisplayItem() } },
+            accountPlaylists = { youtubeRepository.getUserPlaylists() },
+            hiddenPlaylistIds = { hiddenPlaylistsRepository.hiddenPlaylists.value.mapTo(hashSetOf()) { it.playlistId } },
+            playlistSongs = { youtubeRepository.getPlaylist(it) },
+            downloadedPlaylists = { downloadRepository.playlistStore.playlists.value },
+            history = { statsRepository.loadHistory() },
+            deviceSongs = {
+                if (!themePreferences.loadLocalSongs.value) null
+                else songRepository.getSongs(
+                    excludedFolders = themePreferences.excludedFolders.value,
+                    manualScan = themePreferences.manualScanEnabled.value,
+                )
+            },
+            search = { youtubeRepository.search(it) },
+            podcasts = { podcastRepository },
+            episodeProgress = { episodeProgressRepository.progress.value },
+            dj = { carDj },
+        ),
         notifyChildrenChanged = { parentId, count ->
             mediaLibrarySession?.notifyChildrenChanged(parentId, count, null)
         },
@@ -190,7 +231,10 @@ class MusicService : MediaLibraryService() {
             player = { player },
             liveUpdate = { musicProgressLiveUpdate },
             publishWidgets = ::publishWidgetState,
-            checkpoint = { sessionCheckpoints.checkpoint() },
+            checkpoint = {
+                sessionCheckpoints.checkpoint()
+                noteEpisodeProgress()
+            },
         )
     }
 
@@ -215,7 +259,7 @@ class MusicService : MediaLibraryService() {
     }
 
     /** See [RequestedMediaItems]. */
-    private val requestedItems by lazy { RequestedMediaItems(serviceScope, browseTree) }
+    private val requestedItems by lazy { RequestedMediaItems(serviceScope, browseTree, ::findDownloadedUri) }
 
     /** See [AutomaticCrossfades]. */
     private val automaticCrossfades by lazy {
@@ -396,8 +440,8 @@ class MusicService : MediaLibraryService() {
         const val EXTRA_DJ_MIX = "com.ivor.ivormusic.DJ_MIX"
 
         // android.media.browse.ContentStyle values: how Auto renders items.
-        private const val LIST_ITEM = 1
-        private const val GRID_ITEM = 2
+        private const val MENU_SETTLE_MS = 1_000L
+        private const val CAR_REQUEST_MS = 20_000L
 
         /** Session-extras keys the timer state is published under. */
         const val EXTRA_SLEEP_TIMER_ENDS_AT = "sleep_timer_ends_at"
@@ -479,25 +523,13 @@ class MusicService : MediaLibraryService() {
                 .drop(1)
                 .distinctUntilChanged()
                 .collect {
-                    browseTree.invalidate()
                     youtubeRepository.clearSessionScopedInstanceCaches()
+                    // Browsers are told too: one already sitting on an old list never re-asks.
+                    browseTree.invalidate()
 
                     // Playback deliberately continues - the queue's streams are
                     // already resolved and killing someone's music because they
-                    // checked another account would be a bad trade - but the
-                    // browse tree has to be told it is stale, or a client that
-                    // is already sitting on the old list never re-asks.
-                    runCatching {
-                        mediaLibrarySession?.let { session ->
-                            session.connectedControllers.forEach { controller ->
-                                session.notifyChildrenChanged(controller, "RECOMMENDED", 0, null)
-                                session.notifyChildrenChanged(controller, "PLAYLISTS", 0, null)
-                                // Likes and listening history are per profile too.
-                                session.notifyChildrenChanged(controller, "LIKED", 0, null)
-                                session.notifyChildrenChanged(controller, "RECENT", 0, null)
-                            }
-                        }
-                    }.onFailure { KLog.w(TAG, "notifyChildrenChanged after profile switch failed", it) }
+                    // checked another account would be a bad trade.
 
                     resolveScope.launch { youtubeRepository.prefetchVisitorData() }
 
@@ -815,6 +847,40 @@ class MusicService : MediaLibraryService() {
         serviceScope.launch {
             likedSongsRepository.likedSongIds.collect { refreshMediaButtons() }
         }
+        keepBrowsersCurrent()
+    }
+
+    /**
+     * Tells an open car menu when what it lists changes on the phone. Settled
+     * first, so a run of likes or a playlist downloading is one change.
+     */
+    private fun keepBrowsersCurrent() {
+        fun <T> follow(changes: kotlinx.coroutines.flow.Flow<T>, vararg menus: String) {
+            serviceScope.launch {
+                changes.distinctUntilChanged().drop(1).collectLatest {
+                    delay(MENU_SETTLE_MS)
+                    browseTree.changed(*menus)
+                }
+            }
+        }
+        follow(likedSongsRepository.likedSongs, CarBrowseIds.LIKED, CarBrowseIds.LIBRARY)
+        follow(downloadRepository.downloadedSongs, CarBrowseIds.DOWNLOADS, CarBrowseIds.LIBRARY)
+        follow(savedPlaylistsRepository.savedPlaylists, CarBrowseIds.LIBRARY)
+        follow(podcastRepository.feeds, CarBrowseIds.PODCASTS)
+    }
+
+    /**
+     * The account's likes, noted where the rest of the app looks for them:
+     * without its screen having opened, the hearts in the car would all read
+     * as not liked.
+     */
+    private suspend fun loadAccountLikes(): List<Song> {
+        val songs = youtubeRepository.getLikedMusic()
+        if (songs.isNotEmpty()) {
+            libraryCache.saveLikedSongs(songs)
+            likedSongsRepository.setYoutubeLikedIds(songs.mapTo(hashSetOf()) { it.id })
+        }
+        return songs
     }
 
     /** What the extra buttons last showed, so an unchanged state posts nothing. */
@@ -1263,6 +1329,7 @@ class MusicService : MediaLibraryService() {
             } else {
                 progressTicker.stop()
                 sessionCheckpoints.checkpoint()
+                noteEpisodeProgress()
                 // A pause mid-overlap is settled in onPlayWhenReadyChanged,
                 // which may hand the pause to the incoming track. Anything else
                 // that stops the audible player - buffering, an error, the end
@@ -1468,6 +1535,8 @@ class MusicService : MediaLibraryService() {
                     .add(SessionCommand(CMD_SET_PLAYBACK_SPEED, Bundle.EMPTY))
                     .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
                     .add(SessionCommand(CMD_TOGGLE_LIKE, Bundle.EMPTY))
+                    // Without this one the car draws no shuffle button at all.
+                    .add(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_REFRESH_STREAM, Bundle.EMPTY))
                     .build()
 
@@ -1627,158 +1696,67 @@ class MusicService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
-            // Android Auto "Shuffle Liked": play all liked songs in random order.
-            if (mediaItems.any { it.mediaId == "LIKED_SHUFFLE" }) {
+            // A shuffle or DJ row added rather than played adds what it would play.
+            val row = mediaItems.singleOrNull()?.takeIf { it.localConfiguration == null }?.mediaId
+            if (row != null && (CarBrowseIds.shuffledList(row) != null || row.startsWith(CarBrowseIds.DJ_TODAY))) {
                 return serviceScope.future {
-                    val songs = likedSongsRepository.likedSongs.value.shuffled()
-                    mediaSession.player.shuffleModeEnabled = false
-                    songs.mapTo(mutableListOf()) { song ->
-                        preparePlaybackItem(mapSongToMediaItem(song))
-                    }
-                }
-            }
-            // The Android Auto "AI DJ" root item: tapping it generates the
-            // one-press instant mix (last plays + liked, transitions at mood
-            // shifts) and plays it. Generation runs async; the car waits.
-            if (mediaItems.any { it.mediaId == "AIDJ" }) {
-                return serviceScope.future {
-                    val queue = buildAutoDjQueue()
-                    val prepared = queue.mapTo(mutableListOf()) { song ->
-                        preparePlaybackItem(tagDjMixItem(mapSongToMediaItem(song)))
-                    }
-                    // DJ mixes are strictly ordered: no shuffle, ever.
-                    mediaSession.player.shuffleModeEnabled = false
-                    if (prepared.isEmpty()) {
-                        // Fall back to liked songs rather than playing nothing.
-                        likedSongsRepository.likedSongs.value
-                            .mapTo(mutableListOf()) { song ->
-                                preparePlaybackItem(mapSongToMediaItem(song))
-                            }
-                    } else prepared
-                }
-            }
-            // Podcast episodes carry their own stream URLs (or a downloaded
-            // file); the generic resolver would replace them with YouTube
-            // placeholders, which the stream resolver cannot play.
-            if (mediaItems.any { it.mediaId.startsWith(EpisodeProgressRepository.PODCAST_SONG_ID_PREFIX) }) {
-                return serviceScope.future {
-                    mediaItems.mapTo(mutableListOf()) { item ->
-                        if (item.mediaId.startsWith(EpisodeProgressRepository.PODCAST_SONG_ID_PREFIX) &&
-                            item.localConfiguration == null
-                        ) {
-                            val song = browseTree.findSong(item.mediaId)
-                            preparePlaybackItem(song?.let(::mapSongToMediaItem) ?: item)
-                        } else {
-                            preparePlaybackItem(item)
-                        }
-                    }
-                }
-            }
-            // A single song tapped from a browse list (e.g. Liked Songs)
-            // expands to the full list so Next/Previous work through the
-            // playlist instead of falling back to a radio station.
-            if (mediaItems.size == 1 && mediaItems[0].localConfiguration == null) {
-                val tappedId = mediaItems[0].mediaId
-                val liked = likedSongsRepository.likedSongs.value
-                val likedIndex = liked.indexOfFirst { song ->
-                    mapSongToMediaItem(song).mediaId == tappedId
-                }
-                if (likedIndex >= 0) {
-                    // Build queue: tapped song first, then the rest of liked
-                    // in order (wrapping around).
-                    val ordered = (likedIndex until liked.size) + (0 until likedIndex)
-                    return serviceScope.future {
-                        ordered.mapTo(mutableListOf()) { i ->
-                            preparePlaybackItem(mapSongToMediaItem(liked[i]))
-                        }
-                    }
+                    browseTree.queueFor(row)?.let(::rowsOf)?.toMutableList() ?: mutableListOf()
                 }
             }
             return requestedItems.resolve(mediaItems)
         }
 
         /**
-         * Give every incoming item a concrete shape the playback pipeline can
-         * carry: local and podcast URIs preserved, YouTube ids turned into
-         * placeholders that the stream resolver swaps for a real stream.
+         * A tap in a car or a spoken request, which arrive as one item holding
+         * only an id or a query, play the whole list they came from: started
+         * at the tapped song, or where an episode was left. Everything the app
+         * itself plays already carries its own rows.
          */
-    // HEAD's browse-cache lookup; the cache now lives in MusicBrowseTree.
-    private fun findSongInCache(videoId: String): Song? {
-        return browseTree.cachedSong(videoId)
-    }
-
-        private fun preparePlaybackItem(item: MediaItem): MediaItem {
-            val existingUri = item.localConfiguration?.uri
-
-            // Local songs come with either content:// (MediaStore) or file://
-            // (downloaded) URIs that ExoPlayer can play directly — we must NOT
-            // overwrite them with a placeholder.
-            val isLocalUri = existingUri != null
-                && !existingUri.toString().startsWith(PLACEHOLDER_PREFIX)
-                && (existingUri.scheme == "content" || existingUri.scheme == "file")
-
-            // Check if we have metadata in our browse cache to enrich the item immediately
-            var meta = item.mediaMetadata
-            if (meta.title == null) {
-                val cached = findSongInCache(item.mediaId)
-                if (cached != null) {
-                    meta = meta.buildUpon()
-                        .setTitle(cached.title)
-                        .setArtist(cached.artist)
-                        .setAlbumTitle(cached.album)
-                        .setArtworkUri(if (cached.thumbnailUrl != null) Uri.parse(cached.thumbnailUrl) else null)
-                        .setIsBrowsable(false)
-                        .setIsPlayable(true)
-                        .build()
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val asked = mediaItems.singleOrNull()
+                ?.takeIf { it.localConfiguration == null && it.requestMetadata.mediaUri == null }
+                ?: return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            return serviceScope.future {
+                val query = asked.requestMetadata.searchQuery?.trim().orEmpty()
+                // "Play music" carries on with what there is before picking something new.
+                if (asked.mediaId.isBlank() && query.isEmpty()) carryOn(mediaSession.player)?.let { return@future it }
+                val generation = browseTree.generation
+                val queue = withTimeout(CAR_REQUEST_MS) {
+                    if (asked.mediaId.isBlank()) browseTree.queueForVoice(query) else browseTree.queueFor(asked.mediaId)
                 }
-            }
-
-            // External controllers do not supply MusicQueueItem.id. Give
-            // every inserted row its own identity, preserving app-owned ids.
-            if (meta.extras?.getString(EXTRA_QUEUE_ITEM_ID) == null) {
-                val extras = meta.extras?.let(::Bundle) ?: Bundle()
-                extras.putString(EXTRA_QUEUE_ITEM_ID, java.util.UUID.randomUUID().toString())
-                meta = meta.buildUpon().setExtras(extras).build()
-            }
-
-            val isPodcastUri = meta.extras?.getString(EXTRA_SONG_SOURCE) == SongSource.PODCAST.name &&
-                (existingUri?.scheme.equals("http", ignoreCase = true) ||
-                    existingUri?.scheme.equals("https", ignoreCase = true))
-
-            return if (isLocalUri) {
-                // Local song: preserve the original content:// URI for direct playback
-                KLog.d(TAG, "onAddMediaItems: Preserving local URI for ${item.mediaId}: $existingUri")
-                MediaItem.Builder()
-                    .setMediaId(item.mediaId)
-                    .setUri(existingUri)
-                    .setMediaMetadata(meta)
-                    .build()
-            } else if (isPodcastUri) {
-                // A downloaded episode plays from its local file, not the
-                // network. Without this, podcast items bypassed
-                // performResolution (which checks downloads first) and a
-                // downloaded episode would still stream.
-                val localUri = findDownloadedUri(item.mediaId)
-                if (localUri != null) {
-                    KLog.d(TAG, "onAddMediaItems: Using downloaded file for ${item.mediaId}")
-                    item.buildUpon()
-                        .setUri(localUri)
-                        .setMediaMetadata(meta)
-                        .build()
-                } else {
-                    KLog.d(TAG, "onAddMediaItems: Preserving podcast stream URI for ${item.mediaId}")
-                    item.buildUpon()
-                        .setMediaMetadata(meta)
-                        .build()
+                check(generation == browseTree.generation) { "Profile changed during a browse request" }
+                if (queue == null) {
+                    // Not a row of the tree: whatever it is, it is a song by itself.
+                    return@future MediaSession.MediaItemsWithStartPosition(
+                        onAddMediaItems(mediaSession, controller, mediaItems).await(), startIndex, startPositionMs,
+                    )
                 }
-            } else {
-                // YouTube song: use placeholder — resolution will happen via prefetch system
-                MediaItem.Builder()
-                    .setMediaId(item.mediaId)
-                    .setUri("$PLACEHOLDER_PREFIX${item.mediaId}")
-                    .setMediaMetadata(meta)
-                    .build()
+                val player = mediaSession.player
+                // A set has an order; a shuffle row turns the mode on, and the service arranges the queue.
+                if (queue.djMix) player.shuffleModeEnabled = false else if (queue.shuffle) player.shuffleModeEnabled = true
+                if (queue.radio) queue.songs.firstOrNull()?.let { continueLike(it.id) }
+                MediaSession.MediaItemsWithStartPosition(rowsOf(queue), queue.startIndex, queue.startPositionMs)
             }
+        }
+
+        /** The queue there is, or the last one there was; null when there is neither. */
+        private suspend fun carryOn(player: Player): MediaSession.MediaItemsWithStartPosition? {
+            if (player.mediaItemCount > 0) {
+                return MediaSession.MediaItemsWithStartPosition(
+                    (0 until player.mediaItemCount).map(player::getMediaItemAt),
+                    player.currentMediaItemIndex,
+                    player.currentPosition,
+                )
+            }
+            val restored = withContext(Dispatchers.IO) { loadPlaybackResumption() } ?: return null
+            pendingRestoredOrder = restored.second
+            return restored.first
         }
 
         override fun onGetLibraryRoot(
@@ -1827,88 +1805,61 @@ class MusicService : MediaLibraryService() {
     }
 
 
-    // --- Auto helpers kept from the pre-merge service ---
-    // (the inline browse tree moved to MusicBrowseTree; these feed
-    // the onAddMediaItems intercepts above).
+    /**
+     * How far into a podcast episode playback is, for resuming it and for the
+     * played marks. [scar, December 2026] Everything read this and nothing
+     * wrote it, so no episode was ever picked up where it was left. Kept by
+     * the service, which is there without the app's screen. The first seconds
+     * are not noted: they would wipe the place of an episode only just opened.
+     */
+    private fun noteEpisodeProgress() {
+        val id = player.currentMediaItem?.mediaId ?: return
+        if (!id.startsWith(EpisodeProgressRepository.PODCAST_SONG_ID_PREFIX)) return
+        val duration = player.duration
+        val position = player.currentPosition
+        if (duration <= 0 || position < EpisodeProgressRepository.RESUME_THRESHOLD_MS) return
+        episodeProgressRepository.saveProgress(
+            id.removePrefix(EpisodeProgressRepository.PODCAST_SONG_ID_PREFIX), position, duration,
+        )
+    }
 
-    private fun String?.toArtworkUri(): Uri? =
-        this?.takeIf { it.isNotBlank() }?.let(Uri::parse)
-
-    private fun mapSongToMediaItem(song: Song): MediaItem {
-        val builder = MediaItem.Builder()
-            .setMediaId(song.id)
-            .setMediaMetadata(MediaMetadata.Builder()
-                .setTitle(song.title)
-                .setArtist(song.artist)
-                .setAlbumTitle(song.album)
-                .setDurationMs(song.duration.takeIf { it > 0L })
-                .setArtworkUri(song.thumbnailUrl?.toArtworkUri()
-                    ?: song.albumArtUri)
-                .setExtras(contentStyleExtras(LIST_ITEM, LIST_ITEM).apply {
-                    putString(EXTRA_SONG_SOURCE, song.source.name)
-                })
-                .setIsBrowsable(false)
-                .setIsPlayable(true)
-                .build())
-        // Local songs and podcasts carry their own playable URIs; without
-        // those, the item would be pushed through YouTube stream resolution.
-        // Downloads resolve locally through the mediaId lookup instead.
-        if ((song.source == SongSource.LOCAL || song.source == SongSource.PODCAST) && song.uri != null) {
-            builder.setUri(song.uri)
-        }
-        return builder.build()
+    private fun rowsOf(queue: BrowseQueue): List<MediaItem> = queue.songs.map { song ->
+        val row = MusicQueueItem(song = song).toPlaybackMediaItem()
+        if (queue.djMix) tagDjMixItem(row) else row
     }
 
     private fun tagDjMixItem(item: MediaItem): MediaItem {
         val meta = item.mediaMetadata
-        val extras = (meta.extras ?: Bundle()).apply {
-            putBoolean(EXTRA_DJ_MIX, true)
-        }
+        val extras = (meta.extras ?: Bundle()).apply { putBoolean(EXTRA_DJ_MIX, true) }
         return item.buildUpon()
             .setMediaMetadata(meta.buildUpon().setExtras(extras).build())
             .build()
     }
 
-    private suspend fun buildAutoDjQueue(): List<Song> {
-        return try {
-            // Prefer the cached mix (pre-computed on app launch) for instant playback.
-            // Falls back to generating a new one if the cache is empty.
-            val cacheManager = com.ivor.ivormusic.data.DjCacheManager(this)
-            val cached = cacheManager.getCachedMix()
-            if (cached != null) {
-                val queue = cacheManager.buildQueueFromCache(cached)
-                if (queue.isNotEmpty()) return queue
+    private var continuation: Job? = null
+
+    /**
+     * Songs like [songId] after it, for one played by itself from a search or
+     * by voice. The app's screen does this for its own queues; in a car there
+     * may be no screen, and the music stopped after the one song.
+     */
+    private fun continueLike(songId: String) {
+        continuation?.cancel()
+        continuation = serviceScope.launch {
+            val related = try {
+                withContext(Dispatchers.IO) { notInterested.filterSongs(youtubeRepository.getRelatedSongs(songId)) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KLog.w(TAG, "No songs to follow $songId", e)
+                return@launch
+            }.filterNot { it.id == songId }
+            // The song itself reaches the player only once this request is answered.
+            withTimeoutOrNull(CAR_REQUEST_MS) { while (player.currentMediaItem?.mediaId != songId) delay(200) } ?: return@launch
+            // Still the lone song it was: anything else is a queue someone chose since.
+            if (related.isNotEmpty() && player.mediaItemCount == 1) {
+                player.addMediaItems(related.map { MusicQueueItem(song = it).toPlaybackMediaItem() })
             }
-            // Cache miss: generate a new mix.
-            val seen = mutableSetOf<String>()
-            val recent = mutableListOf<Song>()
-            for (entry in statsRepository.loadHistory()) {
-                if (entry.source == SongSource.PODCAST) continue
-                if (!seen.add(entry.songId)) continue
-                recent.add(
-                    Song.fromYouTube(
-                        videoId = entry.songId,
-                        title = entry.title,
-                        artist = entry.artist,
-                        album = entry.album,
-                        duration = entry.duration,
-                        thumbnailUrl = entry.thumbnailUrl,
-                    )
-                )
-                if (recent.size >= 30) break
-            }
-            val liked = likedSongsRepository.likedSongs.value
-            val repository = AiDjRepository(this)
-            val mix = repository.generateInstantMix(recent, liked).getOrNull()
-                ?: return emptyList()
-            if (repository.djVoiceEnabled.value) {
-                DjVoiceRepository(this).buildQueueWithIntros(mix)
-            } else {
-                mix.tracks.map { it.song }
-            }
-        } catch (e: Exception) {
-            KLog.w(TAG, "Auto DJ mix failed", e)
-            emptyList()
         }
     }
 
@@ -1916,13 +1867,6 @@ class MusicService : MediaLibraryService() {
         if (!::downloadRepository.isInitialized) return null
         return downloadRepository.downloadedSongs.value.firstOrNull { it.id == mediaId }?.uri
     }
-
-    private fun contentStyleExtras(browsableHint: Int, playableHint: Int): android.os.Bundle =
-        android.os.Bundle().apply {
-            putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
-            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", browsableHint)
-            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", playableHint)
-        }
 
     /**
      * The rate music plays at, 1f being the recorded speed. Held here rather

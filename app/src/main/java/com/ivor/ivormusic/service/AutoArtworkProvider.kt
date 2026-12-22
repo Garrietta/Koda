@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.ivor.ivormusic.R
 import com.ivor.ivormusic.data.PlaylistCoverArt
 import java.io.File
 import java.io.FileNotFoundException
@@ -32,8 +33,10 @@ import java.io.FileNotFoundException
  * construction, unlike an https fallback.
  *
  * The tiles reuse [PlaylistCoverArt]'s color system (single-hue tonal ramp
- * plus one accent disc) with a centered initial, so they read as the app's
- * own generated covers. Fixed per-category hues are identity colors - the
+ * plus one accent disc) with a glyph for what the menu holds, so they read
+ * as the app's own generated covers. The tabs across the top of a car are the
+ * other kind of art here: a car tints those itself, so each is the bare glyph
+ * in white, where a filled tile came out as a solid square. Fixed per-category hues are identity colors - the
  * documented exception to the color rule, the way SponsorCategory swatches
  * are - because a tile minted on the head unit cannot see the phone's
  * palette, and seven random hues would be seven random tiles.
@@ -43,13 +46,13 @@ class AutoArtworkProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun getType(uri: Uri): String? =
-        if (AutoArtwork.keyFromUri(uri) != null) "image/png" else null
+        if (AutoArtwork.artFor(uri) != null) "image/png" else null
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("read-only: $uri")
-        val key = AutoArtwork.keyFromUri(uri) ?: throw FileNotFoundException(uri.toString())
+        val art = AutoArtwork.artFor(uri) ?: throw FileNotFoundException(uri.toString())
         val context = context ?: throw FileNotFoundException(uri.toString())
-        val file = AutoArtwork.fileFor(context, key)
+        val file = AutoArtwork.fileFor(context, art)
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
@@ -81,17 +84,15 @@ object AutoArtwork {
 
     /** Browse mediaId -> tile key. Null means "no category tile for this id". */
     fun categoryKey(mediaId: String?): String? = when (mediaId) {
-        "HOME" -> "home"
-        "LIBRARY" -> "library"
-        "RECOMMENDED" -> "recommended"
-        "PLAYLISTS" -> "playlists"
-        "PODCASTS" -> "podcasts"
-        "AIDJ" -> "dj"
-        "DOWNLOADS" -> "downloads"
-        "LIKED" -> "liked"
-        "RECENT" -> "recent"
-        "LOCAL_SONGS" -> "device"
-        "HOME_EPISODES" -> "episodes"
+        CarBrowseIds.RECOMMENDED -> "recommended"
+        CarBrowseIds.PLAYLISTS -> "playlists"
+        CarBrowseIds.PODCASTS -> "podcasts"
+        CarBrowseIds.DJ, CarBrowseIds.DJ_TODAY -> "dj"
+        CarBrowseIds.DOWNLOADS -> "downloads"
+        CarBrowseIds.LIKED -> "liked"
+        CarBrowseIds.RECENT -> "recent"
+        CarBrowseIds.ON_REPEAT -> "repeat"
+        CarBrowseIds.LOCAL_SONGS -> "device"
         else -> null
     }
 
@@ -103,71 +104,101 @@ object AutoArtwork {
     fun authority(context: android.content.Context): String =
         "${context.packageName}.autoartwork"
 
-    fun uriFor(context: android.content.Context, key: String): Uri =
+    /** A full-color tile, for a menu drawn among covers. */
+    fun uriFor(context: android.content.Context, key: String): Uri = uri(context, TILE, key)
+
+    /** A white glyph on nothing, for a tab the car tints itself. */
+    fun iconUri(context: android.content.Context, key: String): Uri = uri(context, ICON, key)
+
+    private fun uri(context: android.content.Context, kind: String, key: String): Uri =
         Uri.Builder()
             .scheme("content")
             .authority(authority(context))
-            .appendPath("category")
+            .appendPath(kind)
             .appendPath("$key.png")
             .build()
 
-    /** Pure path half, so unit tests can pin the shape without android.net.Uri. */
-    fun pathFor(key: String): String = "category/$key.png"
+    /** One picture this provider can draw. */
+    data class Art(val kind: String, val key: String)
 
-    fun keyFromUri(uri: Uri): String? {
-        if (uri.scheme != "content") return null
-        if (uri.pathSegments.size != 2 || uri.pathSegments[0] != "category") return null
-        return uri.pathSegments[1].removeSuffix(".png").takeIf { it in TILE_HUES }
+    fun artFor(uri: Uri): Art? = if (uri.scheme == "content") artFor(uri.pathSegments) else null
+
+    /** Null for anything not drawn here, so no path reaches the disk. */
+    internal fun artFor(path: List<String>): Art? {
+        if (path.size != 2 || path[0] !in setOf(TILE, ICON)) return null
+        val key = path[1].removeSuffix(".png")
+        return if (key in GLYPHS && (path[0] == ICON || key in TILE_HUES)) Art(path[0], key) else null
     }
 
     /**
-     * The rendered tile, cached under cacheDir. Re-rendered when missing
+     * The rendered picture, cached under cacheDir. Re-rendered when missing
      * (first browse, cache eviction) - a few Canvas ops, no network, no
-     * theme read, so it is also safe to call from a binder thread.
+     * theme read, so it is also safe to call from a binder thread. The folder
+     * is named for how they look now: files drawn by an older version would
+     * otherwise go on being served.
      */
     @Synchronized
-    fun fileFor(context: android.content.Context, key: String): File {
-        require(key in TILE_HUES) { "unknown auto artwork key: $key" }
-        val dir = File(context.cacheDir, "auto-artwork").also { it.mkdirs() }
-        val file = File(dir, "$key.png")
+    fun fileFor(context: android.content.Context, art: Art): File {
+        val dir = File(context.cacheDir, "auto-artwork-2").also { it.mkdirs() }
+        val file = File(dir, "${art.kind}-${art.key}.png")
         if (!file.isFile) {
-            renderTile(key).compress(Bitmap.CompressFormat.PNG, 100, file.outputStream())
+            val bitmap = if (art.kind == ICON) renderIcon(context, art.key) else renderTile(context, art.key)
+            // Written aside first: a car reading a half-written file keeps the broken picture.
+            val part = File(dir, file.name + ".part")
+            part.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            part.renameTo(file)
         }
         return file
     }
 
+    private const val TILE = "category"
+    private const val ICON = "icon"
+
+    private val GLYPHS: Map<String, Int> = mapOf(
+        "home" to R.drawable.ic_car_home,
+        "library" to R.drawable.ic_car_library,
+        "dj" to R.drawable.ic_car_dj,
+        "podcasts" to R.drawable.ic_car_podcasts,
+        "recommended" to R.drawable.ic_car_recommended,
+        "playlists" to R.drawable.ic_car_playlists,
+        "downloads" to R.drawable.ic_car_downloads,
+        "liked" to R.drawable.ic_car_liked,
+        "recent" to R.drawable.ic_car_recent,
+        "repeat" to R.drawable.ic_car_repeat,
+        "device" to R.drawable.ic_car_device,
+        "shuffle" to R.drawable.ic_car_shuffle,
+    )
+
     /** Fixed hues per category: identity, not theme. See the file KDoc. */
     private val TILE_HUES: Map<String, Pair<Float, Float>> = mapOf(
-        "home" to (200f to 230f),
-        "library" to (260f to 295f),
         "recommended" to (20f to 45f),
         "playlists" to (210f to 240f),
         "podcasts" to (280f to 320f),
-        "episodes" to (290f to 330f),
         "dj" to (170f to 200f),
         "downloads" to (175f to 210f),
         "liked" to (350f to 320f),
         "recent" to (35f to 15f),
-        "device" to (120f to 90f)
-    )
-
-    private val TILE_LETTERS: Map<String, Char> = mapOf(
-        "home" to 'H',
-        "library" to 'L',
-        "recommended" to 'R',
-        "playlists" to 'P',
-        "podcasts" to 'P',
-        "episodes" to 'E',
-        "dj" to 'D',
-        "downloads" to 'D',
-        "liked" to 'L',
-        "recent" to 'R',
-        "device" to 'O'
+        "repeat" to (255f to 285f),
+        "device" to (120f to 90f),
+        "shuffle" to (330f to 300f),
     )
 
     private const val TILE_PX = 512
+    private const val ICON_PX = 128
 
-    private fun renderTile(key: String): Bitmap {
+    private fun glyph(context: android.content.Context, key: String) =
+        checkNotNull(androidx.core.content.ContextCompat.getDrawable(context, GLYPHS.getValue(key))).mutate()
+
+    private fun renderIcon(context: android.content.Context, key: String): Bitmap {
+        val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+        glyph(context, key).apply {
+            setBounds(0, 0, ICON_PX, ICON_PX)
+            draw(Canvas(bitmap))
+        }
+        return bitmap
+    }
+
+    private fun renderTile(context: android.content.Context, key: String): Bitmap {
         val size = TILE_PX
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -196,20 +227,13 @@ object AutoArtwork {
             canvas.drawCircle(size * 0.76f, size * 0.24f, size * 0.10f, this)
         }
 
-        // Centered initial in the scheme's overlay color.
-        Paint().apply {
-            isAntiAlias = true
-            color = scheme.overlay
-            alpha = 255
-            textSize = size * 0.44f
-            typeface = android.graphics.Typeface.create(
-                android.graphics.Typeface.SANS_SERIF,
-                android.graphics.Typeface.BOLD
-            )
-            textAlign = Paint.Align.CENTER
-            val letter = TILE_LETTERS.getValue(key).toString()
-            val centerY = size / 2f - (fontMetrics.ascent + fontMetrics.descent) / 2f
-            canvas.drawText(letter, size / 2f, centerY, this)
+        // The glyph, centered, in the scheme's overlay color.
+        glyph(context, key).apply {
+            val side = (size * 0.46f).toInt()
+            val inset = (size - side) / 2
+            setBounds(inset, inset, inset + side, inset + side)
+            setTint(scheme.overlay or (0xFF shl 24))
+            draw(canvas)
         }
         return bitmap
     }

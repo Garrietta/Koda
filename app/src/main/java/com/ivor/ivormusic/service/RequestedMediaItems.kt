@@ -6,6 +6,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.ivor.ivormusic.data.MusicQueueItem
+import com.ivor.ivormusic.data.SongSource
 import com.ivor.ivormusic.util.KLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ import kotlinx.coroutines.withTimeout
 internal class RequestedMediaItems(
     private val scope: CoroutineScope,
     private val browseTree: MusicBrowseTree,
+    private val downloadedUri: (String) -> Uri? = { null },
 ) {
     fun resolve(mediaItems: List<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
         val needsSearchResolution = mediaItems.any {
@@ -43,7 +46,9 @@ internal class RequestedMediaItems(
                     val query = item.requestMetadata.searchQuery?.trim()?.takeIf { it.isNotEmpty() }
                     if (item.mediaId.isNotBlank() || query == null) {
                         val song = if (item.localConfiguration == null) browseTree.findSong(item.mediaId) else null
-                        resolved.add(prepare(song?.let(browseTree::toBrowseItem) ?: item))
+                        // Built as the app builds its own rows, so a device song, an
+                        // episode and a YouTube song each keep what they play from.
+                        resolved.add(song?.let { MusicQueueItem(song = it).toPlaybackMediaItem() } ?: prepare(item))
                         continue
                     }
                     // Take the best song result for the query. A miss is
@@ -64,7 +69,7 @@ internal class RequestedMediaItems(
                         KLog.w(TAG, "Voice request '$query' matched nothing")
                         continue
                     }
-                    resolved.add(prepare(browseTree.toPlaceholderItem(match, MusicStreamResolver.PLACEHOLDER_PREFIX)))
+                    resolved.add(MusicQueueItem(song = match).toPlaybackMediaItem())
                 }
                 check(generation == browseTree.generation) { "Profile changed during voice or browse playback request" }
                 if (resolved.isEmpty()) {
@@ -93,7 +98,7 @@ internal class RequestedMediaItems(
         // Fill in what the browse tree already knows, so the row draws at once.
         var meta = item.mediaMetadata
         if (meta.title == null) {
-            val cached = browseTree.cachedSong(item.mediaId)
+            val cached = browseTree.cachedSong(CarBrowseIds.songId(item.mediaId))
             if (cached != null) {
                 meta = meta.buildUpon()
                     .setTitle(cached.title)
@@ -114,15 +119,28 @@ internal class RequestedMediaItems(
             meta = meta.buildUpon().setExtras(extras).build()
         }
 
+        // A row of the browse tree names its list too; the queue holds the song.
+        val songId = CarBrowseIds.songId(item.mediaId)
+        // An episode brings its own address, and plays from its file once downloaded.
+        val isEpisodeUri = meta.extras?.getString(MusicService.EXTRA_SONG_SOURCE) == SongSource.PODCAST.name &&
+            (existingUri?.scheme.equals("http", ignoreCase = true) || existingUri?.scheme.equals("https", ignoreCase = true))
+        if (isEpisodeUri) {
+            return item.buildUpon()
+                .setMediaId(songId)
+                .setUri(downloadedUri(songId) ?: existingUri)
+                .setMediaMetadata(meta)
+                .build()
+        }
+
         val builder = MediaItem.Builder()
-            .setMediaId(item.mediaId)
+            .setMediaId(songId)
             .setMediaMetadata(meta)
         if (isLocalUri) {
             KLog.d(TAG, "onAddMediaItems: Preserving local URI for ${item.mediaId}: $existingUri")
             builder.setUri(existingUri)
         } else {
             // Resolution happens through the prefetch and validation paths.
-            builder.setUri("${MusicStreamResolver.PLACEHOLDER_PREFIX}${item.mediaId}")
+            builder.setUri("${MusicStreamResolver.PLACEHOLDER_PREFIX}$songId")
         }
         return builder.build()
     }
