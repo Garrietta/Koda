@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A car with Android built in shows an app only when it says this. Debug only:
+     it is what the emulated car of build.yml (mode: car) needs, while Android
+     Auto on a phone goes by the entry in the main manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <meta-data
+            android:name="com.android.automotive"
+            android:resource="@xml/automotive_app_desc" />
+    </application>
+</manifest>

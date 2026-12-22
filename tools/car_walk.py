@@ -174,12 +174,16 @@ def main():
                 print(f"    tapped {title}: {playing()}")
                 if title not in playing():
                     problems.append(f"{menu['title']} > {title} did not play")
-                show(f"playing from {menu['title']}")
+                on_player = {t for t, _, _ in show(f"playing from {menu['title']}", [title])}
+                if title not in on_player:
+                    problems.append(f"Now Playing does not name {title}")
                 if not shown_player:
                     shown_player = True
                     for node in ET.fromstring(sh("cat", "/data/local/tmp/car.xml")).iter("node"):
                         if node.get("resource-id"):
-                            print("      ", node.get("resource-id").split("/")[-1], repr(node.get("text")), node.get("bounds"))
+                            print("      ", node.get("resource-id").split("/")[-1], repr(node.get("text")), repr(node.get("content-desc")), node.get("bounds"))
+                    session = sh("dumpsys", "media_session")
+                    print(session[session.find(APP) - 200:][:2500])
             # Start from the tab again: back from the player differs between cars.
             home(tab)
     print("\nPROBLEMS" if problems else "\nNo problems")
