@@ -176,6 +176,7 @@ jobs:
       contents: read
     env:
       IMAGE: system-images;android-33;android-automotive;x86_64
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
     - uses: actions/checkout@v7
       with:
@@ -186,7 +187,7 @@ jobs:
         distribution: 'temurin'
         cache: gradle
     - name: Build the app and its device test
-      run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest
+      run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest -PemulatorAbi && ./gradlew --stop
     - name: Let the emulator use the processor directly
       run: |
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -198,13 +199,14 @@ jobs:
         "$SDK/sdkmanager" --list 2>/dev/null | grep -i automotive | sort -u || true
         ls -l /dev/kvm; nproc; free -g | head -2; df -h . | tail -1
         yes | "$SDK/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null
+        mkdir -p "$ANDROID_AVD_HOME"
         echo no | "$SDK/avdmanager" create avd --force -n car -k "$IMAGE"
-        nohup "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 6144 -cores 4 -partition-size 6000 > emulator.log 2>&1 &
+        nohup "$ANDROID_HOME/emulator/emulator" -avd car -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 5120 -cores 4 -partition-size 6000 > emulator.log 2>&1 &
         export PATH="$ANDROID_HOME/platform-tools:$PATH"
         for i in $(seq 1 50); do
-          state=$(timeout 10 adb get-state 2>&1); booted=$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null)
+          state=$(timeout 10 adb get-state 2>&1 || true); booted=$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null || true)
           [ "$booted" = 1 ] && break
-          [ $((i % 6)) = 0 ] && echo "$i: $state, $(timeout 10 adb shell getprop init.svc.bootanim 2>/dev/null)" && tail -2 emulator.log
+          if [ $((i % 6)) = 0 ]; then echo "$i: $state"; tail -2 emulator.log; fi
           sleep 8
         done
         [ "$booted" = 1 ]
@@ -215,7 +217,7 @@ jobs:
       if: always()
       run: |
         tail -30 emulator.log
-        PATH="$ANDROID_HOME/platform-tools:$PATH" timeout 60 adb logcat -d | grep -E "CarWalk|MusicService|AndroidRuntime|FATAL" | tail -150
+        PATH="$ANDROID_HOME/platform-tools:$PATH" timeout 60 adb logcat -d | grep -E "CarWalk|MusicService|AndroidRuntime|FATAL" | tail -150 || true
     - name: Keep the pictures
       if: always()
       uses: actions/upload-artifact@v7

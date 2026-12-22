@@ -79,6 +79,8 @@ android {
             isEnable = true
             reset()
             include("arm64-v8a", "armeabi-v7a")
+            // The emulated car the build walks through (build.yml, mode: car).
+            if (project.hasProperty("emulatorAbi")) include("x86_64")
             isUniversalApk = true
         }
     }
