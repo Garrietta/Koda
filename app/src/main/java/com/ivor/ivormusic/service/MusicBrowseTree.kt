@@ -211,7 +211,7 @@ internal class MusicBrowseTree(
                 ?: listEntry(mediaId)
                 ?: CarBrowseIds.shuffledList(mediaId)?.let(::shuffleRow)
                 ?: (if (mediaId.startsWith("AIDJ")) djItems().firstOrNull { it.mediaId == mediaId } else null)
-                ?: findSong(row.songId)?.let { toBrowseItem(it, mediaId) }
+                ?: findSong(mediaId)?.let { toBrowseItem(it, mediaId) }
             found?.let { LibraryResult.ofItem(it, null) }
                 ?: LibraryResult.ofError(SessionResult.RESULT_ERROR_BAD_VALUE)
         }
@@ -363,6 +363,10 @@ internal class MusicBrowseTree(
     suspend fun findSong(mediaId: String): Song? {
         val id = CarBrowseIds.songId(mediaId)
         cachedSong(id)?.let { return it }
+        // The row says which list it was drawn from, and that list has it.
+        CarBrowseIds.parseSong(mediaId).listId?.let { list ->
+            quietly { songsOf(list) }?.firstOrNull { it.id == id }?.let { return it }
+        }
         if (id.startsWith(EpisodeProgressRepository.PODCAST_SONG_ID_PREFIX)) {
             val episodeId = id.removePrefix(EpisodeProgressRepository.PODCAST_SONG_ID_PREFIX)
             episodes().firstOrNull { it.id == episodeId }?.let { return songOf(it) }
