@@ -7,19 +7,18 @@ import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.MutatePriority
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -34,44 +33,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.ivor.ivormusic.R
 import com.ivor.ivormusic.util.rememberKodaHaptics
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 /*
- * The playing song's block closing into Home's top bar.
+ * The playing song's block closing into Home's top bar, which is the page's
+ * own tabs.
  *
  * The block is the first item of the list and simply scrolls. As its foot
- * comes up the page its contents fade into its own color, the app's name
- * comes up with it, and where the foot reaches the bar's it stays: a slim
- * strip in the song's color with the name in it, the rest of the page
- * passing behind. The two are one shape in one color, so there is no moment
- * where one is swapped for the other.
+ * comes up the page its contents fade into its own color, that color gives
+ * way to the page's, and the tabs that stood under it come up with it to
+ * stand under the clock. There is one row of tabs [owner's choice, December
+ * 2026]: near the top the page hands its row to the bar, which draws it
+ * exactly where the page had it and keeps it there while the rest of the page
+ * passes behind.
  *
  * Open and closed are two places the page clicks into, and nothing rests
  * between them [owner's choice, December 2026]. A pull past [SNAP_AFTER]
@@ -81,20 +73,25 @@ import kotlin.math.abs
  * too, so opening the player is always a pull of its own.
  */
 
-/** The bar under the status bar. */
-private val BAR_HEIGHT = 48.dp
+/** Over the tabs where they stand on the page, their height, and from the status bar to them once they are the bar. */
+internal val HERO_TABS_ABOVE = 14.dp
+private val TABS_HEIGHT = 48.dp
+private val TABS_BELOW_CLOCK = 6.dp
 
-/** The block's lower corners while it is open, and as the bar. */
+/** The page's color carries on this far under the tabs, and then fades out over this much. */
+private val BAR_FOOT = 6.dp
+private val BAR_FADE = 14.dp
+
+/** The block's lower corners while it is open, and as it closes. */
 internal val HERO_CORNER = 44.dp
-private val BAR_CORNER = 26.dp
+private val CLOSED_CORNER = 26.dp
 
-/** How much of the block is left below the bar as its contents start to fade, and when they are gone. */
-private val FADE_FROM = 190.dp
-private val FADE_TO = 44.dp
+/** How much of the block is left as its contents start to fade, and when they are gone. */
+private val FADE_FROM = 200.dp
+private val FADE_TO = 64.dp
 
-/** The same for the name coming in, which waits for the contents to go. */
-private val NAME_FROM = 64.dp
-private val NAME_TO = 6.dp
+/** From here to nothing left the block's color gives way to the page's; the bar has the tabs from here too. */
+private val HANDOVER = 60.dp
 
 /** How far below the status bar a cover passing under the clock fades out. */
 private val CLOCK_FADE = 20.dp
@@ -134,25 +131,32 @@ internal fun heroPartWay(at: Float, range: Float): Boolean = range > 0f && at > 
 /** How far the block at the top of [list] has closed. Read in layout and drawing, never in composition. */
 @Stable
 class HeroCollapse internal constructor(val list: LazyListState, private val density: Density, val topInset: Dp) {
-    val height: Dp = topInset + BAR_HEIGHT
+    /** From the top of the screen to the tabs once they are the bar. */
+    val tabsTop: Dp = maxOf(topInset + TABS_BELOW_CLOCK, HERO_TABS_ABOVE + 2.dp)
+
+    /** Where the block's foot stands once it has closed: as far above the tabs as it is on the page, up behind the clock. */
+    val foot: Dp = tabsTop - HERO_TABS_ABOVE
+
+    /** The bar, down to where the page under it starts to show. */
+    val barHeight: Dp = tabsTop + TABS_HEIGHT + BAR_FOOT
 
     private fun px(dp: Dp) = with(density) { dp.toPx() }
 
     private val block get() = list.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.key == LISTEN_HERO_KEY }
 
     /** The block's travel from open to closed, or 0 while it is off the page. */
-    val range: Float get() = block?.let { (it.size - px(height)).coerceAtLeast(0f) } ?: 0f
+    val range: Float get() = block?.let { (it.size - px(foot)).coerceAtLeast(0f) } ?: 0f
 
     /** How far the list has scrolled; past the block it is only known to be further. */
     val scrolled: Float
         get() = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE
 
-    /** How much of the block still stands below the bar's foot, in pixels. */
+    /** How much of the block still stands to go before it has closed, in pixels. */
     val room: Float
         get() {
             val item = block
             return when {
-                item != null -> (item.offset + item.size - px(height)).coerceAtLeast(0f)
+                item != null -> (item.offset + item.size - px(foot)).coerceAtLeast(0f)
                 // Not laid out yet is a page opening at its top.
                 list.layoutInfo.visibleItemsInfo.isEmpty() && list.firstVisibleItemIndex == 0 -> Float.MAX_VALUE
                 else -> 0f
@@ -164,13 +168,29 @@ class HeroCollapse internal constructor(val list: LazyListState, private val den
     /** The block's contents: 1 open, 0 once they have faded into its color. */
     val contents: Float get() = between(FADE_FROM, FADE_TO)
 
-    /** The app's name: 0 open, 1 as the bar. */
-    val name: Float get() = 1f - between(NAME_FROM, NAME_TO)
+    /** The page's color coming up over the block's: 0 open, 1 as the bar. */
+    val page: Float get() = 1f - between(HANDOVER, 0.dp)
 
-    /** The lower corners in pixels, tightening as the block becomes the bar. */
-    val corner: Float get() = px(BAR_CORNER) + (px(HERO_CORNER) - px(BAR_CORNER)) * between(FADE_FROM, 0.dp)
+    /** Whether the bar has the tabs rather than the page. */
+    val hasTabs: Boolean get() = room < px(HANDOVER)
+
+    /** The lower corners in pixels, tightening as the block closes. */
+    val corner: Float get() = px(CLOSED_CORNER) + (px(HERO_CORNER) - px(CLOSED_CORNER)) * between(FADE_FROM, 0.dp)
 
     val partWay: Boolean get() = heroPartWay(scrolled, range)
+
+    /**
+     * The bar takes touches: as the bar, and for as long as the pull that
+     * began on it lasts. Open, everything under it is the block's own.
+     */
+    internal var touchable by mutableStateOf(list.firstVisibleItemIndex > 0)
+
+    /**
+     * The bar has the tabs, so the page leaves its own row out. Both read this
+     * in composition, so the row changes hands within one frame and there is
+     * never a second one, or none.
+     */
+    val barUp: Boolean by derivedStateOf { hasTabs || touchable }
 
     /** Which end the block last rested at; kept while it is between them. */
     var closed = list.firstVisibleItemIndex > 0
@@ -192,7 +212,7 @@ class HeroCollapse internal constructor(val list: LazyListState, private val den
         get() {
             if (list.firstVisibleItemIndex == 0) return (scrolled - range).coerceAtLeast(0f)
             val under = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 1 } ?: return null
-            return (px(height) - under.offset).coerceAtLeast(0f)
+            return (px(foot) - under.offset).coerceAtLeast(0f)
         }
 
     /** The rest of the travel to [to], an end of it. */
@@ -322,9 +342,10 @@ internal fun rememberHeroFling(collapse: HeroCollapse): FlingBehavior {
 }
 
 /**
- * The bar the block closes into, drawn over the list. Open it is only a
- * fade behind the clock; closed it is the strip with the app's name, and a
- * tap or a pull down on it brings the player back.
+ * The bar the block closes into, drawn over the list. Open it is only a fade
+ * behind the clock. Closing, it takes the page's [tabs] over where they are
+ * and keeps them once they reach the clock; a pull down on it brings the
+ * player back.
  */
 @Composable
 internal fun BoxScope.HeroBar(
@@ -332,96 +353,118 @@ internal fun BoxScope.HeroBar(
     fling: FlingBehavior,
     snap: NestedScrollConnection,
     modifier: Modifier = Modifier,
+    tabs: @Composable (Modifier) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val ground = scheme.primaryContainer
-    val ink = scheme.onPrimaryContainer
-    com.ivor.ivormusic.ui.theme.StatusBarAppearance(ground)
-    val scope = rememberCoroutineScope()
+    val block = scheme.primaryContainer
+    val page = scheme.background
     val closed by remember(collapse) { derivedStateOf { collapse.room <= 1f } }
-    // The bar takes touches as the bar, and for as long as the pull that began
-    // on it lasts; open, everything under it is the block's own.
-    var touchable by remember(collapse) { mutableStateOf(closed) }
+    val overPage by remember(collapse) { derivedStateOf { collapse.page > 0.5f } }
+    com.ivor.ivormusic.ui.theme.StatusBarAppearance(if (overPage) page else block)
     LaunchedEffect(collapse) {
         snapshotFlow { closed to collapse.list.isScrollInProgress }
-            .collect { (shut, moving) -> touchable = shut || (touchable && moving) }
+            .collect { (shut, moving) -> collapse.touchable = shut || (collapse.touchable && moving) }
     }
-    val press = remember { MutableInteractionSource() }
-    val showPlayer = stringResource(R.string.listen_show_player)
-    val path = remember { Path() }
     Box(
         modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
-            .height(collapse.height)
+            .height(collapse.barHeight + BAR_FADE)
             .drawBehind {
-                // Past its fade the block is plain color, and the bar is the same color over it.
-                if (collapse.room < FADE_TO.toPx() / 2) {
-                    val radius = CornerRadius(BAR_CORNER.toPx())
-                    path.rewind()
-                    path.addRoundRect(
-                        RoundRect(0f, 0f, size.width, size.height, CornerRadius.Zero, CornerRadius.Zero, radius, radius),
+                val inset = collapse.topInset.toPx()
+                val clock = inset + CLOCK_FADE.toPx()
+                val shown = (collapse.scrolled / CLOCK_FADE.toPx()).coerceIn(0f, 1f)
+                val over = collapse.page
+                if (shown > 0f && over < 1f) {
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to block,
+                            inset / clock to block,
+                            1f to block.copy(alpha = 0f),
+                            endY = clock,
+                        ),
+                        size = Size(size.width, clock),
+                        alpha = shown,
                     )
-                    drawPath(path, ground)
-                } else {
-                    val inset = collapse.topInset.toPx()
-                    val foot = inset + CLOCK_FADE.toPx()
-                    val shown = (collapse.scrolled / CLOCK_FADE.toPx()).coerceIn(0f, 1f)
-                    if (shown > 0f && foot > 0f) {
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to ground,
-                                inset / foot to ground,
-                                1f to ground.copy(alpha = 0f),
-                                endY = foot,
-                            ),
-                            size = Size(size.width, foot),
-                            alpha = shown,
-                        )
-                    }
                 }
-            }
-            .then(
-                if (touchable) {
-                    Modifier
-                        // A pull on the bar moves the page under it.
-                        .nestedScroll(snap)
-                        .scrollable(collapse.list, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
-                        .clickable(
-                            interactionSource = press,
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel = showPlayer,
-                        ) {
-                            scope.launch {
-                                val list = collapse.list
-                                // From further down the page there is the page to pass first.
-                                if (list.firstVisibleItemIndex > 0) list.animateScrollToItem(0)
-                                else list.scroll { with(collapse) { snapTo(0f, 0f) } }
-                            }
-                        }
-                } else {
-                    Modifier.clearAndSetSemantics { }
-                },
-            ),
-        contentAlignment = Alignment.BottomCenter,
+                if (over > 0f) {
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to page,
+                            1f - BAR_FADE.toPx() / size.height to page,
+                            1f to page.copy(alpha = 0f),
+                        ),
+                        alpha = over,
+                    )
+                }
+            },
     ) {
-        Box(Modifier.height(BAR_HEIGHT), contentAlignment = Alignment.Center) {
-            Text(
-                stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = ink,
-                maxLines = 1,
-                modifier = Modifier
-                    .graphicsLayer {
-                        val shown = collapse.name
-                        alpha = shown
-                        // It comes up with the block's foot, a little behind it.
-                        translationY = (1f - shown) * 14.dp.toPx()
-                    }
-                    .semantics { heading() },
-            )
+        if (collapse.barUp) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(collapse.barHeight)
+                    .then(
+                        if (collapse.touchable) {
+                            Modifier
+                                // A pull on the bar moves the page under it.
+                                .nestedScroll(snap)
+                                .scrollable(collapse.list, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
+                                // What is under the bar is not reached through it.
+                                .pointerInput(Unit) { detectTapGestures { } }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                tabs(
+                    Modifier
+                        .padding(top = collapse.tabsTop)
+                        // Where the page has them until they reach the clock, and there from then on.
+                        .graphicsLayer { translationY = collapse.room.coerceAtMost(size.height * 20f) },
+                )
+            }
         }
+    }
+}
+
+/**
+ * The height the page needs under its last shelf for the block to be able to
+ * close: a page with little on it is made just long enough, and any other
+ * keeps [least].
+ */
+@Composable
+internal fun rememberHeroTail(collapse: HeroCollapse, tailKey: Any, least: Dp): HeroTail {
+    val density = LocalDensity.current
+    val tail = remember(collapse, density) { HeroTail(collapse, density, least) }
+    LaunchedEffect(tail) {
+        snapshotFlow {
+            val info = collapse.list.layoutInfo
+            val first = info.visibleItemsInfo.firstOrNull { it.index == 1 }
+            val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.key == tailKey }
+            when {
+                info.visibleItemsInfo.isEmpty() -> null
+                first == null || last == null -> 0
+                else -> info.viewportSize.height - info.afterContentPadding - with(density) { collapse.foot.roundToPx() } -
+                    (last.offset - first.offset) + 1
+            }
+        }.collect { needed -> if (needed != null) tail.height = with(density) { needed.toDp() }.coerceAtLeast(least) }
+    }
+    return tail
+}
+
+/** The last, empty item of a page the block closes over. */
+@Stable
+internal class HeroTail(private val collapse: HeroCollapse, private val density: Density, least: Dp) {
+    var height by mutableStateOf(least)
+
+    /**
+     * Shows another tab's page from its top, with the tabs staying the bar.
+     * The page is made long enough beforehand, so one shorter than the last
+     * cannot drop the player open while it is measured.
+     */
+    suspend fun toTop() {
+        height = with(density) { collapse.list.layoutInfo.viewportSize.height.toDp() }
+        collapse.list.scrollToItem(1, -with(density) { collapse.foot.roundToPx() })
     }
 }

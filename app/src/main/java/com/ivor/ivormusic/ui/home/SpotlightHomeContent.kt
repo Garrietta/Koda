@@ -61,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,6 +83,7 @@ import com.ivor.ivormusic.ui.library.songRowClick
 import com.ivor.ivormusic.ui.components.ExpressivePullToRefresh
 import com.ivor.ivormusic.ui.components.MusicVideoToggleState
 import com.ivor.ivormusic.ui.components.rememberMusicVideoToggleState
+import kotlinx.coroutines.launch
 
 /**
  * Spotlight: an alternative music Home built the way music apps are actually
@@ -685,16 +687,30 @@ fun SpotlightHomeContent(
                 )
             }
             if (listenHero != null) {
+                val topInset = contentPadding.calculateTopPadding()
+                val collapse = rememberHeroCollapse(listState, topInset)
+                val tail = rememberHeroTail(collapse, LISTEN_TAIL_KEY, 24.dp)
+                val tabsScope = rememberCoroutineScope()
                 val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
                     ConnectedTabs(
                         labels = LISTEN_TABS.map { if (it == SpotlightFilter.MusicHome) stringResource(R.string.listen_music) else spotlightFilterLabel(it) },
                         selected = LISTEN_TABS.indexOf(filter).coerceAtLeast(0),
-                        onSelect = { onFilterChange(LISTEN_TABS[it]) },
+                        onSelect = {
+                            onFilterChange(LISTEN_TABS[it])
+                            // As the top bar the tabs are over a page read part
+                            // way down; the next one starts at its top.
+                            if (!listenWide && collapse.barUp) tabsScope.launch { tail.toTop() }
+                        },
                         modifier = tabsModifier,
                     )
                 }
                 val shelves: LazyListScope.() -> Unit = {
-                    item(key = "listen-tabs") { tabs(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) }
+                    item(key = "listen-tabs") {
+                        // The page's own row, whose place is kept while the bar has the tabs.
+                        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = HERO_TABS_ABOVE).fillMaxWidth().height(48.dp)) {
+                            if (listenWide || !collapse.barUp) tabs(Modifier)
+                        }
+                    }
                     if (filter == SpotlightFilter.Podcasts) {
                         item(key = "listen-follow") {
                             Box(Modifier.padding(start = 16.dp, top = 12.dp)) {
@@ -708,7 +724,7 @@ fun SpotlightHomeContent(
                     }
                     // A tile's page has the filter while it is open, over this one.
                     if (openBlock == null) pageSections()
-                    item(key = "tail") { Spacer(Modifier.height(24.dp)) }
+                    item(key = LISTEN_TAIL_KEY) { Spacer(Modifier.height(if (listenWide) 24.dp else tail.height)) }
                 }
                 if (listenWide) {
                     // Unfolded: the player down one side, in place of the bar's,
@@ -741,8 +757,6 @@ fun SpotlightHomeContent(
                         }
                     }
                 } else {
-                    val topInset = contentPadding.calculateTopPadding()
-                    val collapse = rememberHeroCollapse(listState, topInset)
                     val fling = rememberHeroFling(collapse)
                     val snap = rememberHeroSnap(collapse)
                     LazyColumn(
@@ -755,7 +769,9 @@ fun SpotlightHomeContent(
                         shelves()
                     }
                     // The block's last form, over the page once it has scrolled up to it.
-                    Box(Modifier.fillMaxSize()) { HeroBar(collapse, fling, snap) }
+                    Box(Modifier.fillMaxSize()) {
+                        HeroBar(collapse, fling, snap) { barModifier -> tabs(barModifier.padding(horizontal = 16.dp)) }
+                    }
                 }
             } else if (withPanel && nowPlayingPanel != null) {
                 // Unfolded: the blocks step on the left three quarters, under
@@ -1199,6 +1215,9 @@ internal val LISTEN_TABS = listOf(SpotlightFilter.All, SpotlightFilter.MusicHome
 
 /** The playing song's block in the Listen now Home's list, so the shell can tell when it has scrolled away. */
 internal const val LISTEN_HERO_KEY = "listen-hero"
+
+/** The empty item that ends the page. */
+internal const val LISTEN_TAIL_KEY = "listen-tail"
 
 /**
  * Deliberately not YouTube Music's mood chips. Those are a browse call, and

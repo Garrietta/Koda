@@ -312,24 +312,22 @@ internal fun AppIconSettingsPage(
                         )
 
                         SwatchRow(
+                            title = stringResource(R.string.app_icon_color_note),
+                            colors = NOTE_COLORS,
+                            selected = draft.note,
+                            onSelect = { color ->
+                                haptics.tick()
+                                // Stored beside it from an older mark; kept in step.
+                                edit { it.copy(note = color, flag = color.copy(alpha = 0.9f)) }
+                            }
+                        )
+                        SwatchRow(
                             title = stringResource(R.string.app_icon_color_blob),
                             colors = AURA_COLORS,
                             selected = draft.blob,
                             onSelect = { color ->
                                 haptics.tick()
                                 edit { it.copy(blob = color) }
-                            }
-                        )
-                        SwatchRow(
-                            title = stringResource(R.string.app_icon_color_note),
-                            colors = NOTE_COLORS,
-                            selected = draft.note,
-                            onSelect = { color ->
-                                haptics.tick()
-                                // The flag is the note seen edge-on, so it
-                                // follows it rather than being a fifth control
-                                // nobody would think to touch.
-                                edit { it.copy(note = color, flag = color.copy(alpha = 0.9f)) }
                             }
                         )
                         SwatchRow(
@@ -978,23 +976,26 @@ private val IconStyleSaver = listSaver<IconStyle, Any>(
 // The swatch sets. Every preset's own colour is in the matching row, so a mix
 // can always be walked back to something that exists as a launcher icon.
 private val AURA_COLORS = listOf(
-    Color(0xFF372DA9), Color(0xFFC62828), Color(0xFF1E1F2B), Color(0xFF1B5E20),
-    Color(0xFFE65100), Color(0xFF0D47A1), Color(0xFF7E57C2), Color(0xFFF57F17),
-    Color(0xFF212121), Color(0xFF00897B), Color(0xFFC2185B), Color(0xFF4A148C)
+    Color(0xFFF58BD0), Color(0xFFEF5350), Color(0xFF00E5FF), Color(0xFF66BB6A),
+    Color(0xFFFF8A3D), Color(0xFF4FA3F7), Color(0xFFB39DDB), Color(0xFF9E9E9E),
+    Color(0xFFFFC107), Color(0xFF00897B), Color(0xFFC2185B), Color(0xFF7E57C2)
 )
 
 private val NOTE_COLORS = listOf(
-    Color(0xFFDAD8CD), Color(0xFFFFFFFF), Color(0xFF00E5FF), Color(0xFFFFEBEE),
-    Color(0xFFE8F5E9), Color(0xFFFFFDE7), Color(0xFFF3E5F5), Color(0xFFB0BEC5)
+    Color(0xFFFFD9F0), Color(0xFFFFEBEE), Color(0xFFC9F9FF), Color(0xFFE8F5E9),
+    Color(0xFFFFF3E0), Color(0xFFE1F5FE), Color(0xFFF3E5F5), Color(0xFFFFFFFF),
+    Color(0xFFFFFDE7), Color(0xFFDAD8CD), Color(0xFFB0BEC5)
 )
 
 private val SPARK_COLORS = listOf(
-    Color(0xFF98EB41), Color(0xFFFFD700), Color(0xFFFF007F), Color(0xFFFFEB3B),
-    Color(0xFF7C4DFF), Color(0xFFFF5252), Color(0xFF00E5FF), Color(0xFFB0BEC5)
+    Color(0xFFB0489B), Color(0xFFA31F1F), Color(0xFF0B7A8C), Color(0xFF2E7D32),
+    Color(0xFFB84A0A), Color(0xFF1D5DB5), Color(0xFF6D4FB8), Color(0xFF555555),
+    Color(0xFFB8730B), Color(0xFF98EB41), Color(0xFFFF007F), Color(0xFF00E5FF),
+    Color(0xFFFFD700)
 )
 
 private val GROUND_COLORS = listOf(
-    Color(0xFF16133D), Color(0xFF000000), Color(0xFF0B0C10), Color(0xFF1F0606),
-    Color(0xFF051A08), Color(0xFF041630), Color(0xFF190E2E), Color(0xFF241200),
-    Color(0xFF0D0D0D)
+    Color(0xFF231A2E), Color(0xFF1F0606), Color(0xFF0B0C10), Color(0xFF051A08),
+    Color(0xFF260D00), Color(0xFF041630), Color(0xFF190E2E), Color(0xFF0D0D0D),
+    Color(0xFF241200), Color(0xFF000000), Color(0xFF16133D)
 )

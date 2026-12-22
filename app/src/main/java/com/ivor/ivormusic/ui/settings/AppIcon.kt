@@ -11,24 +11,16 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.unit.dp
-import androidx.core.graphics.PathParser
 import com.ivor.ivormusic.MainActivity
 import com.ivor.ivormusic.R
 import com.ivor.ivormusic.data.SavedIconStyle
@@ -58,14 +50,14 @@ enum class AppIcon(
         aliasName = "MainActivityDefault",
         titleRes = R.string.app_icon_classic,
         descRes = R.string.app_icon_classic_desc,
-        blobColor = Color(0xFF372DA9),
-        noteColor = Color(0xFFDAD8CD),
-        flagColor = Color(0xFFDAD8CC),
-        dotColor = Color(0xFF98EB41),
+        blobColor = Color(0xFFF58BD0),
+        noteColor = Color(0xFFFFD9F0),
+        flagColor = Color(0xFFFFD9F0),
+        dotColor = Color(0xFFB0489B),
         dark1 = Color(0xFF202265),
         dark2 = Color(0xFF191346),
         dark3 = Color(0xFF1F3263),
-        bgColor = Color(0xFF16133D),
+        bgColor = Color(0xFF231A2E),
         previewForegroundRes = R.drawable.ic_launcher_foreground,
         previewBackgroundRes = R.drawable.ic_launcher_background
     ),
@@ -74,10 +66,10 @@ enum class AppIcon(
         aliasName = "MainActivityCrimson",
         titleRes = R.string.app_icon_crimson,
         descRes = R.string.app_icon_crimson_desc,
-        blobColor = Color(0xFFC62828),
+        blobColor = Color(0xFFEF5350),
         noteColor = Color(0xFFFFEBEE),
-        flagColor = Color(0xFFFFCDD2),
-        dotColor = Color(0xFFFFD700),
+        flagColor = Color(0xFFFFEBEE),
+        dotColor = Color(0xFFA31F1F),
         dark1 = Color(0xFF8E0000),
         dark2 = Color(0xFF5F0909),
         dark3 = Color(0xFF7F0000),
@@ -90,10 +82,10 @@ enum class AppIcon(
         aliasName = "MainActivityMidnight",
         titleRes = R.string.app_icon_midnight,
         descRes = R.string.app_icon_midnight_desc,
-        blobColor = Color(0xFF1E1F2B),
-        noteColor = Color(0xFF00E5FF),
-        flagColor = Color(0xFF18FFFF),
-        dotColor = Color(0xFFFF007F),
+        blobColor = Color(0xFF00E5FF),
+        noteColor = Color(0xFFC9F9FF),
+        flagColor = Color(0xFFC9F9FF),
+        dotColor = Color(0xFF0B7A8C),
         dark1 = Color(0xFF12131C),
         dark2 = Color(0xFF0A0B10),
         dark3 = Color(0xFF171822),
@@ -106,10 +98,10 @@ enum class AppIcon(
         aliasName = "MainActivityEmerald",
         titleRes = R.string.app_icon_emerald,
         descRes = R.string.app_icon_emerald_desc,
-        blobColor = Color(0xFF1B5E20),
+        blobColor = Color(0xFF66BB6A),
         noteColor = Color(0xFFE8F5E9),
-        flagColor = Color(0xFFC8E6C9),
-        dotColor = Color(0xFFFFEB3B),
+        flagColor = Color(0xFFE8F5E9),
+        dotColor = Color(0xFF2E7D32),
         dark1 = Color(0xFF0E3811),
         dark2 = Color(0xFF072109),
         dark3 = Color(0xFF0D3310),
@@ -122,10 +114,10 @@ enum class AppIcon(
         aliasName = "MainActivitySunset",
         titleRes = R.string.app_icon_sunset,
         descRes = R.string.app_icon_sunset_desc,
-        blobColor = Color(0xFFE65100),
+        blobColor = Color(0xFFFF8A3D),
         noteColor = Color(0xFFFFF3E0),
-        flagColor = Color(0xFFFFE0B2),
-        dotColor = Color(0xFF7C4DFF),
+        flagColor = Color(0xFFFFF3E0),
+        dotColor = Color(0xFFB84A0A),
         dark1 = Color(0xFF9C3700),
         dark2 = Color(0xFF662400),
         dark3 = Color(0xFF852E00),
@@ -138,10 +130,10 @@ enum class AppIcon(
         aliasName = "MainActivityOcean",
         titleRes = R.string.app_icon_ocean,
         descRes = R.string.app_icon_ocean_desc,
-        blobColor = Color(0xFF0D47A1),
+        blobColor = Color(0xFF4FA3F7),
         noteColor = Color(0xFFE1F5FE),
-        flagColor = Color(0xFFB3E5FC),
-        dotColor = Color(0xFFFF5252),
+        flagColor = Color(0xFFE1F5FE),
+        dotColor = Color(0xFF1D5DB5),
         dark1 = Color(0xFF072B64),
         dark2 = Color(0xFF03193D),
         dark3 = Color(0xFF062659),
@@ -154,10 +146,10 @@ enum class AppIcon(
         aliasName = "MainActivityBlossom",
         titleRes = R.string.app_icon_blossom,
         descRes = R.string.app_icon_blossom_desc,
-        blobColor = Color(0xFF7E57C2),
+        blobColor = Color(0xFFB39DDB),
         noteColor = Color(0xFFF3E5F5),
-        flagColor = Color(0xFFE1BEE7),
-        dotColor = Color(0xFF00E5FF),
+        flagColor = Color(0xFFF3E5F5),
+        dotColor = Color(0xFF6D4FB8),
         dark1 = Color(0xFF512DA8),
         dark2 = Color(0xFF311B92),
         dark3 = Color(0xFF4527A0),
@@ -170,10 +162,10 @@ enum class AppIcon(
         aliasName = "MainActivityMonochrome",
         titleRes = R.string.app_icon_monochrome,
         descRes = R.string.app_icon_monochrome_desc,
-        blobColor = Color(0xFF212121),
+        blobColor = Color(0xFF9E9E9E),
         noteColor = Color(0xFFFFFFFF),
-        flagColor = Color(0xFFEEEEEE),
-        dotColor = Color(0xFFB0BEC5),
+        flagColor = Color(0xFFFFFFFF),
+        dotColor = Color(0xFF555555),
         dark1 = Color(0xFF141414),
         dark2 = Color(0xFF0A0A0A),
         dark3 = Color(0xFF101010),
@@ -186,10 +178,10 @@ enum class AppIcon(
         aliasName = "MainActivitySolar",
         titleRes = R.string.app_icon_solar,
         descRes = R.string.app_icon_solar_desc,
-        blobColor = Color(0xFFF57F17),
+        blobColor = Color(0xFFFFC107),
         noteColor = Color(0xFFFFFDE7),
-        flagColor = Color(0xFFFFF9C4),
-        dotColor = Color(0xFF304FFE),
+        flagColor = Color(0xFFFFFDE7),
+        dotColor = Color(0xFFB8730B),
         dark1 = Color(0xFFA0520D),
         dark2 = Color(0xFF693305),
         dark3 = Color(0xFF8A460A),
@@ -426,26 +418,25 @@ object AppIconManager {
     }
 }
 
-object KodaIconPaths {
-    const val BLOB =
-        "M252.415,86.924C260.733,89.841 269.528,93.751 299.373,95.837C299.97,95.98 336.301,98.589 346.635,133.461C357.965,171.696 324.972,178.628 336.471,236.506C337.836,243.377 348.783,276.18 321.089,299.014C297.449,318.507 267.342,305.735 243.488,301.777C220.289,298.942 211.789,300.713 183.5,308.503C171.093,311.342 139.076,321.585 108.872,299.005C62.926,264.657 93.946,205.775 97.712,198.627C104.658,185.443 104.988,185.787 111.289,172.444C122.885,145.45 121.863,145.139 126.319,109.43C127.133,105.948 130.619,70.937 165.586,58.767C199.825,46.851 220.118,74.018 252.415,86.924Z"
-    const val NOTE_BODY =
-        "M182.416,102.074C187.095,101.521 186.951,101.069 191.433,101.907C213.931,106.112 209.914,125.655 209.862,191.502C209.824,239.679 214.779,269.716 187.502,270.194C159.755,270.679 164.862,236.541 164.827,197.499C164.754,115.768 161.533,109.096 182.416,102.074Z"
-    const val NOTE_FLAG =
-        "M236.501,156.417C239.476,156.799 286.443,176.659 289.528,190.495C292.729,204.855 276.432,210.607 249.606,226.679C215.168,247.312 220.962,204.368 220.93,176.495C220.917,164.857 223.697,157.763 236.501,156.417Z"
-    const val DARK1 =
-        "M126.319,109.43C121.863,145.139 122.885,145.45 111.289,172.444C108.458,167.821 108.619,167.967 108.378,167.583C79.838,122.273 122.752,110.407 126.319,109.43Z"
-    const val DARK2 =
-        "M243.488,301.777C225.355,314.167 206.946,328.618 183.5,308.503C211.789,300.713 220.289,298.942 243.488,301.777Z"
-    const val DARK3 =
-        "M252.415,86.924C255.741,85.039 286.185,67.787 299.373,95.837C269.528,93.751 260.733,89.841 252.415,86.924Z"
-    const val DOT =
-        "M307.408,265.264C308.688,265.097 313.932,262.512 319.443,268.546C321.073,270.331 322.43,274.821 321.238,278.414C315.637,295.304 287.212,278.607 307.408,265.264Z"
-}
+/** A cover of the mark: where it stands and how wide and round it is, on the launcher icon's 108-unit canvas. */
+private class MarkCover(val left: Float, val width: Float, val corner: Float)
+
+/** The mark, as tools/rondo_brand.py draws it: the wide cover, the slim one and the slimmer. */
+private val MARK_COVERS = listOf(
+    MarkCover(28.5f, 26f, 9f),
+    MarkCover(58.5f, 11f, 5.5f),
+    MarkCover(73.5f, 6f, 3f),
+)
+private const val MARK_TOP = 34f
+private const val MARK_HEIGHT = 40f
+
+/** The part of the canvas a launcher shows, and so the part drawn here. */
+private const val MARK_VIEW = 72f
 
 /**
- * Pure Compose vector renderer for the Koda App Icon.
- * Supports fluid animated color transitions, arbitrary container shapes, and ambient glow.
+ * The app icon drawn in any colours, for the previews and the styles mixed in
+ * the studio: [IconStyle.note] is the wide cover, [IconStyle.blob] the slim
+ * one and [IconStyle.dot] the slimmer.
  */
 @Composable
 fun KodaAppIcon(
@@ -454,118 +445,27 @@ fun KodaAppIcon(
     shape: Shape,
     animateColors: Boolean = true,
 ) {
-    KodaAppIcon(
-        modifier = modifier,
-        blobColor = style.blob,
-        noteColor = style.note,
-        flagColor = style.flag,
-        dotColor = style.dot,
-        dark1 = style.dark1,
-        dark2 = style.dark2,
-        dark3 = style.dark3,
-        containerColor = style.background,
-        shape = shape,
-        animateColors = animateColors,
-    )
-}
-
-@Composable
-fun KodaAppIcon(
-    modifier: Modifier = Modifier,
-    blobColor: Color = Color(0xFF372DA9),
-    noteColor: Color = Color(0xFFDAD8CD),
-    flagColor: Color = Color(0xFFDAD8CC),
-    dotColor: Color = Color(0xFF98EB41),
-    dark1: Color = Color(0xFF202265),
-    dark2: Color = Color(0xFF191346),
-    dark3: Color = Color(0xFF1F3263),
-    containerColor: Color? = null,
-    shape: Shape = RoundedCornerShape(22.dp),
-    animateColors: Boolean = true
-) {
-    val animBlob by animateColorAsState(
-        targetValue = blobColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "animBlob"
-    )
-    val animNote by animateColorAsState(
-        targetValue = noteColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "animNote"
-    )
-    val animFlag by animateColorAsState(
-        targetValue = flagColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "animFlag"
-    )
-    val animDot by animateColorAsState(
-        targetValue = dotColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "animDot"
-    )
-    val animDark1 by animateColorAsState(
-        targetValue = dark1,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "animDark1"
-    )
-    val animDark2 by animateColorAsState(
-        targetValue = dark2,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "animDark2"
-    )
-    val animDark3 by animateColorAsState(
-        targetValue = dark3,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "animDark3"
-    )
-
-    val finalBlob = if (animateColors) animBlob else blobColor
-    val finalNote = if (animateColors) animNote else noteColor
-    val finalFlag = if (animateColors) animFlag else flagColor
-    val finalDot = if (animateColors) animDot else dotColor
-    val finalDark1 = if (animateColors) animDark1 else dark1
-    val finalDark2 = if (animateColors) animDark2 else dark2
-    val finalDark3 = if (animateColors) animDark3 else dark3
-
-    val blobPath = remember { PathParser.createPathFromPathData(KodaIconPaths.BLOB).asComposePath() }
-    val noteBodyPath = remember { PathParser.createPathFromPathData(KodaIconPaths.NOTE_BODY).asComposePath() }
-    val noteFlagPath = remember { PathParser.createPathFromPathData(KodaIconPaths.NOTE_FLAG).asComposePath() }
-    val dark1Path = remember { PathParser.createPathFromPathData(KodaIconPaths.DARK1).asComposePath() }
-    val dark2Path = remember { PathParser.createPathFromPathData(KodaIconPaths.DARK2).asComposePath() }
-    val dark3Path = remember { PathParser.createPathFromPathData(KodaIconPaths.DARK3).asComposePath() }
-    val dotPath = remember { PathParser.createPathFromPathData(KodaIconPaths.DOT).asComposePath() }
-
-    val containerMod = if (containerColor != null) {
-        modifier
-            .clip(shape)
-            .background(containerColor)
-    } else {
-        modifier.clip(shape)
+    val inks = listOf(style.note, style.blob, style.dot).map { color ->
+        val animated by animateColorAsState(
+            targetValue = color,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "iconCover"
+        )
+        if (animateColors) animated else color
     }
-
-    Box(
-        modifier = containerMod,
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val scaleFactor = size.minDimension / 108f
-            val offsetX = (size.width - 108f * scaleFactor) / 2f
-            val offsetY = (size.height - 108f * scaleFactor) / 2f
-
-            withTransform({
-                translate(offsetX, offsetY)
-                scale(scaleFactor, scaleFactor, Offset.Zero)
-                translate(19.44f, 24.4f)
-                scale(0.16f, 0.16f, Offset.Zero)
-            }) {
-                drawPath(blobPath, finalBlob)
-                drawPath(noteBodyPath, finalNote)
-                drawPath(noteFlagPath, finalFlag)
-                drawPath(dark1Path, finalDark1)
-                drawPath(dark2Path, finalDark2)
-                drawPath(dark3Path, finalDark3)
-                drawPath(dotPath, finalDot)
-            }
+    Canvas(modifier.clip(shape).background(style.background)) {
+        val unit = size.minDimension / MARK_VIEW
+        val origin = Offset(
+            size.width / 2f - 54f * unit,
+            size.height / 2f - 54f * unit,
+        )
+        MARK_COVERS.forEachIndexed { index, cover ->
+            drawRoundRect(
+                color = inks[index],
+                topLeft = origin + Offset(cover.left * unit, MARK_TOP * unit),
+                size = Size(cover.width * unit, MARK_HEIGHT * unit),
+                cornerRadius = CornerRadius(cover.corner * unit),
+            )
         }
     }
 }
