@@ -20,7 +20,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.mode && format('-{0}', inputs.mode) || '' }}
   cancel-in-progress: true
 
 env:
