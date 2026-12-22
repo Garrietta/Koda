@@ -2,12 +2,11 @@ package com.ivor.ivormusic.ui.home
 
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.DecayAnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.animateTo
-import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
@@ -36,11 +35,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,9 +56,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ivor.ivormusic.R
 import com.ivor.ivormusic.util.rememberKodaHaptics
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -70,9 +73,12 @@ import kotlin.math.abs
  * passing behind. The two are one shape in one color, so there is no moment
  * where one is swapped for the other.
  *
- * The list never rests part way. A release inside the block's travel, or a
- * fling that would stop in it, settles open or closed (HeroFling); a fling
- * that would carry past it is left alone.
+ * Open and closed are two places the page clicks into, and nothing rests
+ * between them [owner's choice, December 2026]. A pull past [SNAP_AFTER]
+ * takes the block the rest of the way at once, finger still down; one let go
+ * before that goes back, or on if it was a flick. A swipe never carries
+ * through: closing stops at the bar, and a fling back up the page stops there
+ * too, so opening the player is always a pull of its own.
  */
 
 /** The bar under the status bar. */
@@ -96,21 +102,30 @@ private val CLOCK_FADE = 20.dp
 /** A release faster than this, a second, decides the way it goes by itself. */
 private val FLICK = 320.dp
 
-/** A block closed further than this share of its travel closes the rest of the way on a slow release. */
-private const val CLOSES_FROM = 0.4f
+/** A pull this far from where the block rests takes it the rest of the way. */
+private val SNAP_AFTER = 52.dp
+
+/** The click itself: quick, with the smallest give as it lands. */
+private const val SNAP_DAMPING = 0.82f
+private const val SNAP_STIFFNESS = 900f
+
+/** The most speed a swipe brings into it, a second: faster than this it would land with a lurch. */
+private val SNAP_SPEED = 1400.dp
 
 /** Still this long part way, with nothing moving it, is stranded there and settles. */
 private const val STRANDED_MILLIS = 160L
 
 /**
- * Where the block settles, in pixels scrolled, from [at] of a travel of
- * [range]: a flick decides for itself, and a slow release goes to whichever
- * end it has come far enough for. Pure, for the tests.
+ * Where the block goes, in pixels scrolled, from [at] of a travel of [range]
+ * it began at one end of ([closed] or open): a flick decides for itself, and
+ * otherwise it changes ends once it is [snap] from the one it left. Pure, for
+ * the tests.
  */
-internal fun heroRest(at: Float, range: Float, velocity: Float, flick: Float): Float = when {
+internal fun heroRest(at: Float, range: Float, closed: Boolean, velocity: Float, flick: Float, snap: Float): Float = when {
     velocity >= flick -> range
     velocity <= -flick -> 0f
-    else -> if (at > range * CLOSES_FROM) range else 0f
+    closed -> if (range - at >= snap.coerceAtMost(range / 2)) 0f else range
+    else -> if (at >= snap.coerceAtMost(range / 2)) range else 0f
 }
 
 /** Whether a scroll standing at [at] is part way through the block's travel; a pixel from either end is at it. */
@@ -157,19 +172,43 @@ class HeroCollapse internal constructor(val list: LazyListState, private val den
 
     val partWay: Boolean get() = heroPartWay(scrolled, range)
 
-    /** The rest of the travel to one end, as a spring that lands without a bounce: the page follows it. */
-    suspend fun ScrollScope.settle(velocity: Float) {
-        val range = range
+    /** Which end the block last rested at; kept while it is between them. */
+    var closed = list.firstVisibleItemIndex > 0
+        private set
+
+    /** Notes the end the block stands at, if it stands at one. */
+    fun note() {
+        if (scrolled <= 1f) closed = false else if (!partWay && range > 0f || list.firstVisibleItemIndex > 0) closed = true
+    }
+
+    /** Where a release at [velocity] sends it from here. */
+    fun restFor(velocity: Float): Float = heroRest(scrolled, range, closed, velocity, px(FLICK), px(SNAP_AFTER))
+
+    /** Whether a pull has gone far enough to take the block to its other end by itself. */
+    fun pulledFar(): Boolean = partWay && restFor(0f) != (if (closed) range else 0f)
+
+    /** How far the page can still come down before the block starts to open, in pixels; null when that is further than can be told. */
+    val beforeOpening: Float?
+        get() {
+            if (list.firstVisibleItemIndex == 0) return (scrolled - range).coerceAtLeast(0f)
+            val under = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 1 } ?: return null
+            return (px(height) - under.offset).coerceAtLeast(0f)
+        }
+
+    /** The rest of the travel to [to], an end of it. */
+    suspend fun ScrollScope.snapTo(to: Float, velocity: Float) {
         val from = scrolled
-        val to = heroRest(from, range, velocity, px(FLICK))
+        if (from == Float.MAX_VALUE) return
         var last = from
-        AnimationState(from, velocity).animateTo(to, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)) {
-            val next = value.coerceIn(0f, range)
+        AnimationState(from, velocity.coerceIn(-px(SNAP_SPEED), px(SNAP_SPEED))).animateTo(to, spring(SNAP_DAMPING, SNAP_STIFFNESS)) {
+            // Landing on the bar the page gives a little past it; at the top there is nothing to give.
+            val next = value.coerceAtLeast(0f)
             scrollBy(next - last)
             last = next
         }
         // Whole pixels are what a list scrolls by; what they left over goes now.
-        if (heroPartWay(scrolled, range) || scrolled <= 1f) scrollBy(to - scrolled)
+        if (list.firstVisibleItemIndex == 0) scrollBy(to - scrolled)
+        note()
     }
 }
 
@@ -178,57 +217,96 @@ internal fun rememberHeroCollapse(list: LazyListState, topInset: Dp): HeroCollap
     val density = LocalDensity.current
     val collapse = remember(list, density, topInset) { HeroCollapse(list, density, topInset) }
     // Anything that leaves the block part way without a fling (a finger
-    // catching a settle and lifting again, a scroll asked for by a screen
+    // catching the page and lifting again, a scroll asked for by a screen
     // reader) is finished here. A page too short to scroll any further has
     // nowhere to close to and is left as it stands.
     LaunchedEffect(collapse) {
         snapshotFlow { list.isScrollInProgress }.collectLatest { moving ->
             if (moving) return@collectLatest
+            collapse.note()
             delay(STRANDED_MILLIS)
-            if (collapse.partWay && list.canScrollForward) list.scroll { with(collapse) { settle(0f) } }
+            if (collapse.partWay && list.canScrollForward) {
+                list.scroll { with(collapse) { snapTo(restFor(0f), 0f) } }
+            }
         }
     }
     return collapse
 }
 
-/** The list's own fling, except that it never comes to rest part way through the block. */
+/**
+ * Takes the block the rest of the way as soon as a pull has gone far enough.
+ * The snap outranks the finger, which is what ends the pull: the page has
+ * clicked over, and moving further does nothing until it is touched again.
+ */
+@Composable
+internal fun rememberHeroSnap(collapse: HeroCollapse): NestedScrollConnection {
+    val scope = rememberCoroutineScope()
+    val haptics = rememberKodaHaptics()
+    return remember(collapse, scope, haptics) {
+        object : NestedScrollConnection {
+            private var snap: Job? = null
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || snap?.isActive == true) return Offset.Zero
+                collapse.note()
+                if (!collapse.pulledFar()) return Offset.Zero
+                val to = collapse.restFor(0f)
+                // A page too short to close would only be pushed against its end.
+                if (to > 0f && !collapse.list.canScrollForward) return Offset.Zero
+                haptics.tick()
+                snap = scope.launch {
+                    collapse.list.scroll(MutatePriority.PreventUserInput) { with(collapse) { snapTo(to, 0f) } }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+}
+
+/** The list's own fling, except that it stops at the bar from either side and never part way. */
 private class HeroFling(
     private val collapse: HeroCollapse,
     private val decay: DecayAnimationSpec<Float>,
 ) : FlingBehavior {
-    /** Whether a fling at [velocity] from here stops inside the block. */
-    private fun stopsInside(velocity: Float): Boolean {
-        val at = collapse.scrolled
-        val range = collapse.range
-        return at < range && decay.calculateTargetValue(at, velocity) in 0f..range
-    }
-
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
         // The bottom of a page shorter than the block's travel is a rest of its own.
-        fun settles() = collapse.partWay && (collapse.list.canScrollForward || initialVelocity < 0f)
-        if (settles() && stopsInside(initialVelocity)) {
-            with(collapse) { settle(initialVelocity) }
+        if (collapse.partWay && (collapse.list.canScrollForward || initialVelocity < 0f)) {
+            with(collapse) { snapTo(restFor(initialVelocity), initialVelocity) }
             return 0f
         }
+        // From the open block a swipe closes it and no more; let go this
+        // early, the page had not moved far enough for the pull to do it.
+        if (collapse.scrolled <= 1f && collapse.range > 0f && initialVelocity > 0f && collapse.list.canScrollForward) {
+            with(collapse) { snapTo(restFor(initialVelocity), initialVelocity) }
+            return 0f
+        }
+        if (abs(initialVelocity) <= 1f) return initialVelocity
         var left = initialVelocity
-        if (abs(initialVelocity) > 1f) {
-            // As the platform's own fling: it keeps its length with animations turned off.
-            withContext(FullMotion) {
-                var last = 0f
-                AnimationState(0f, initialVelocity).animateDecay(decay) {
-                    val delta = value - last
-                    val moved = scrollBy(delta)
-                    last = value
-                    left = velocity
-                    // Stopped by an end of the list, or come back up into the block to stop there.
-                    if (abs(delta - moved) > 0.5f || (velocity < 0f && collapse.partWay && stopsInside(velocity))) cancelAnimation()
+        // As the platform's own fling: it keeps its length with animations turned off.
+        withContext(FullMotion) {
+            var last = 0f
+            AnimationState(0f, initialVelocity).animateDecay(decay) {
+                val wanted = value - last
+                last = value
+                left = velocity
+                val room = if (wanted < 0f) collapse.beforeOpening else null
+                val delta = if (room != null) wanted.coerceAtLeast(-room) else wanted
+                val moved = scrollBy(delta)
+                if (delta != wanted) {
+                    // Back at the bar: this is where the page stops.
+                    left = 0f
+                    cancelAnimation()
+                } else if (abs(delta - moved) > 0.5f) {
+                    cancelAnimation()
                 }
             }
         }
-        if (settles()) {
-            with(collapse) { settle(left) }
+        // Too fast to see the bar coming, the last step can end up inside the block.
+        if (collapse.partWay && collapse.list.canScrollForward) {
+            with(collapse) { snapTo(range, 0f) }
             return 0f
         }
+        collapse.note()
         return left
     }
 }
@@ -249,18 +327,18 @@ internal fun rememberHeroFling(collapse: HeroCollapse): FlingBehavior {
  * tap or a pull down on it brings the player back.
  */
 @Composable
-internal fun BoxScope.HeroBar(collapse: HeroCollapse, fling: FlingBehavior, modifier: Modifier = Modifier) {
+internal fun BoxScope.HeroBar(
+    collapse: HeroCollapse,
+    fling: FlingBehavior,
+    snap: NestedScrollConnection,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val ground = scheme.primaryContainer
     val ink = scheme.onPrimaryContainer
     com.ivor.ivormusic.ui.theme.StatusBarAppearance(ground)
     val scope = rememberCoroutineScope()
-    val haptics = rememberKodaHaptics()
     val closed by remember(collapse) { derivedStateOf { collapse.room <= 1f } }
-    LaunchedEffect(collapse) {
-        // Under a finger or its fling only: a page coming back already closed is silent.
-        snapshotFlow { closed }.drop(1).collect { if (it && collapse.list.isScrollInProgress) haptics.tick() }
-    }
     // The bar takes touches as the bar, and for as long as the pull that began
     // on it lasts; open, everything under it is the block's own.
     var touchable by remember(collapse) { mutableStateOf(closed) }
@@ -307,13 +385,21 @@ internal fun BoxScope.HeroBar(collapse: HeroCollapse, fling: FlingBehavior, modi
                 if (touchable) {
                     Modifier
                         // A pull on the bar moves the page under it.
+                        .nestedScroll(snap)
                         .scrollable(collapse.list, Orientation.Vertical, reverseDirection = true, flingBehavior = fling)
                         .clickable(
                             interactionSource = press,
                             indication = null,
                             role = Role.Button,
                             onClickLabel = showPlayer,
-                        ) { scope.launch { collapse.list.animateScrollToItem(0) } }
+                        ) {
+                            scope.launch {
+                                val list = collapse.list
+                                // From further down the page there is the page to pass first.
+                                if (list.firstVisibleItemIndex > 0) list.animateScrollToItem(0)
+                                else list.scroll { with(collapse) { snapTo(0f, 0f) } }
+                            }
+                        }
                 } else {
                     Modifier.clearAndSetSemantics { }
                 },

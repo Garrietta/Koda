@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -42,12 +43,13 @@ class HeroBarTest {
             list = rememberLazyListState()
             collapse = rememberHeroCollapse(list, 24.dp)
             val fling = rememberHeroFling(collapse)
+            val snap = rememberHeroSnap(collapse)
             Box(Modifier.fillMaxSize().testTag("page")) {
-                LazyColumn(Modifier.fillMaxSize(), state = list, flingBehavior = fling) {
+                LazyColumn(Modifier.fillMaxSize().nestedScroll(snap), state = list, flingBehavior = fling) {
                     item(key = LISTEN_HERO_KEY) { Spacer(Modifier.fillMaxWidth().height(440.dp)) }
                     items(40) { Spacer(Modifier.fillMaxWidth().height(80.dp)) }
                 }
-                HeroBar(collapse, fling)
+                HeroBar(collapse, fling, snap)
             }
         }
         compose.waitForIdle()
@@ -84,41 +86,73 @@ class HeroBarTest {
     @Test
     fun aShortDragSpringsBackOpen() {
         page()
-        drag(600f, -100f, 2_000)
+        drag(600f, -48f, 2_000)
         assertOpen()
     }
 
     @Test
-    fun aLongerDragClosesIntoTheBar() {
+    fun aPullClicksItShut() {
         page()
-        drag(600f, -260f, 2_000)
+        drag(600f, -110f, 2_000)
+        assertClosed()
+    }
+
+    @Test
+    fun itClicksShutWithTheFingerStillDown() {
+        page()
+        compose.onNodeWithTag("page").performTouchInput {
+            down(Offset(centerX, 600f * density))
+            repeat(12) { moveBy(Offset(0f, -10f * density)) }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertClosed()
+        // And what the finger does next is not the page's business.
+        compose.onNodeWithTag("page").performTouchInput {
+            repeat(6) { moveBy(Offset(0f, -10f * density)) }
+            up()
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
         assertClosed()
     }
 
     @Test
     fun aPullOnTheBarOpensIt() {
         page()
-        drag(600f, -260f, 2_000)
+        drag(600f, -110f, 2_000)
         assertClosed()
-        drag(50f, 330f, 2_000)
+        drag(50f, 130f, 2_000)
         assertOpen()
     }
 
     @Test
-    fun aLongFlingPassesTheBlock() {
+    fun aHardSwipeStopsAtTheBar() {
         page()
         drag(650f, -500f, 90)
-        assertTrue(list.firstVisibleItemIndex > 0)
-        assertFalse(collapse.partWay)
-        assertEquals(1f, collapse.name, 0f)
+        assertClosed()
     }
 
     @Test
-    fun theRestIsAFlickOrTheNearerEnd() {
-        assertEquals(400f, heroRest(at = 20f, range = 400f, velocity = 900f, flick = 300f), 0f)
-        assertEquals(0f, heroRest(at = 390f, range = 400f, velocity = -900f, flick = 300f), 0f)
-        assertEquals(0f, heroRest(at = 120f, range = 400f, velocity = 10f, flick = 300f), 0f)
-        assertEquals(400f, heroRest(at = 200f, range = 400f, velocity = 0f, flick = 300f), 0f)
+    fun aFlingBackUpThePageStopsAtTheBar() {
+        page()
+        drag(600f, -110f, 2_000)
+        drag(650f, -420f, 200)
+        assertTrue("the page scrolls on from the bar", list.firstVisibleItemIndex > 0)
+        repeat(4) { if (list.firstVisibleItemIndex > 0) drag(150f, 420f, 90) }
+        assertClosed()
+    }
+
+    @Test
+    fun theRestIsAFlickOrTheEndPulledTo() {
+        fun rest(at: Float, closed: Boolean, velocity: Float = 0f) =
+            heroRest(at, range = 400f, closed = closed, velocity = velocity, flick = 300f, snap = 60f)
+        assertEquals(400f, rest(20f, closed = false, velocity = 900f), 0f)
+        assertEquals(0f, rest(390f, closed = true, velocity = -900f), 0f)
+        assertEquals(0f, rest(50f, closed = false), 0f)
+        assertEquals(400f, rest(70f, closed = false), 0f)
+        assertEquals(400f, rest(350f, closed = true), 0f)
+        assertEquals(0f, rest(330f, closed = true), 0f)
         assertFalse(heroPartWay(0f, 400f))
         assertFalse(heroPartWay(400f, 400f))
         assertFalse(heroPartWay(10f, 0f))

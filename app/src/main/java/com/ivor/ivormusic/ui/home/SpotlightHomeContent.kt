@@ -65,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -743,9 +744,10 @@ fun SpotlightHomeContent(
                     val topInset = contentPadding.calculateTopPadding()
                     val collapse = rememberHeroCollapse(listState, topInset)
                     val fling = rememberHeroFling(collapse)
+                    val snap = rememberHeroSnap(collapse)
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).nestedScroll(snap),
                         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
                         flingBehavior = fling,
                     ) {
@@ -753,7 +755,7 @@ fun SpotlightHomeContent(
                         shelves()
                     }
                     // The block's last form, over the page once it has scrolled up to it.
-                    Box(Modifier.fillMaxSize()) { HeroBar(collapse, fling) }
+                    Box(Modifier.fillMaxSize()) { HeroBar(collapse, fling, snap) }
                 }
             } else if (withPanel && nowPlayingPanel != null) {
                 // Unfolded: the blocks step on the left three quarters, under

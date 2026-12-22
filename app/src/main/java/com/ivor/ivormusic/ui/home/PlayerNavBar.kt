@@ -60,6 +60,9 @@ import com.ivor.ivormusic.ui.components.navBarScrubItem
 
 /** From the screen's inset to the bar, and from its sides to the bar. */
 internal val PLAYER_NAV_MARGIN: Dp = 12.dp
+
+/** The height over which the page fades out above the bar. */
+internal val PLAYER_NAV_FADE: Dp = 32.dp
 private val TABS_HEIGHT = 52.dp
 private val BAR_PADDING = 8.dp
 

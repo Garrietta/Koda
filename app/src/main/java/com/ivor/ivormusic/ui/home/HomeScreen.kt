@@ -113,6 +113,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1031,7 +1032,8 @@ fun HomeScreen(
         !homePages.anyOpen && heroInView
     val playerInNav = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (currentSong != null && !heroHasPlayer) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        // As quick as the block on the page clicking shut, which is what sends it here.
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "playerInNav"
     )
     val playerNavNow by rememberUpdatedState(playerNav)
@@ -2310,20 +2312,32 @@ fun HomeScreen(
                 }
             }
         } else if (playerNav) {
-            // What scrolls up under the pill fades into the page behind it.
+            // What scrolls up under the pill fades into the page behind it,
+            // and is gone by the pill's top edge: anything still showing there
+            // stands out past its round corners. It follows the pill as it
+            // grows to hold the player.
             val pageGround = MaterialTheme.colorScheme.background
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(PLAYER_NAV_MARGIN + PLAYER_NAV_HEIGHT + navBarInset + 28.dp)
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0f to pageGround.copy(alpha = 0f),
-                            0.7f to pageGround.copy(alpha = 0.92f),
-                            1f to pageGround,
+                    .height(PLAYER_NAV_MARGIN + PLAYER_NAV_EXPANDED_HEIGHT + navBarInset + PLAYER_NAV_FADE)
+                    .drawBehind {
+                        val pill = androidx.compose.ui.unit.lerp(
+                            PLAYER_NAV_HEIGHT, PLAYER_NAV_EXPANDED_HEIGHT, playerInNav.value.coerceIn(0f, 1f)
                         )
-                    )
+                        val solid = size.height - (PLAYER_NAV_MARGIN + pill + navBarInset).toPx()
+                        val top = solid - PLAYER_NAV_FADE.toPx()
+                        drawRect(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to pageGround.copy(alpha = 0f),
+                                1f to pageGround,
+                                startY = top,
+                                endY = solid + 10.dp.toPx(),
+                            ),
+                            topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                        )
+                    }
             )
             PlayerNavBar(
                 tabs = navTabs.map { (index, label, icons) -> HomeNavTab(index, label, icons.first, icons.second) },
