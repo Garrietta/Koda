@@ -90,6 +90,15 @@ def swipe(x1, y1, x2, y2, ms=220):
     sh(f"input swipe {int(x1)} {int(y1)} {int(x2)} {int(y2)} {ms}")
 
 
+def drag(x1, y1, x2, y2, steps=6):
+    """A finger that is on the glass the whole way. `input swipe` sends a move
+    only once the last has been drawn, and this machine draws about fifteen
+    frames a second, so a quick one lifts before the app has seen it travel."""
+    at = lambda i: (int(x1 + (x2 - x1) * i / steps), int(y1 + (y2 - y1) * i / steps))
+    moves = "; ".join("input motionevent MOVE %d %d" % at(i) for i in range(1, steps + 1))
+    sh("input motionevent DOWN %d %d; %s; input motionevent UP %d %d" % (*at(0), moves, *at(steps)))
+
+
 def cpu_ticks():
     pid = sh(f"pidof {APP}").split()
     if not pid:
@@ -251,13 +260,14 @@ def walk(shape):
     time.sleep(3)
     check(not is_playing(), f"{shape}: another pauses")
     first = title()
-    swipe(at[0], at[1], at[0] - 90 * dpi, at[1], 160)
+    drag(at[0], at[1], at[0] - 60 * dpi, at[1], 3)
     time.sleep(4)
     second = title()
     check(second != first, f"{shape}: a push to the side changes the song ({first} to {second})")
-    swipe(at[0], at[1], at[0] + 90 * dpi, at[1], 160)
+    print("   ", playing())
+    drag(at[0], at[1], at[0] + 60 * dpi, at[1], 3)
     time.sleep(4)
-    check(title() == first, f"{shape}: and back ({title()})")
+    check(second != first and title() == first, f"{shape}: and back ({title()})")
     swipe(at[0], at[1], at[0], at[1] - 260 * dpi, 200)
     time.sleep(3)
     check(circle() is None, f"{shape}: a pull up opens the player")
@@ -292,8 +302,11 @@ def walk(shape):
         (left, top, right, bottom), front = cards[0]
         y = (top + bottom) // 2
         # Once on the front card, and once with the thumb on the card at the back.
-        for where, x in (("on it", (left + right) // 2), ("on the one at the back", cards[-1][0][2] - 12)):
-            swipe(x, y, x - 200 * dpi, y, 200)
+        # Kept off the screen's edges, where a sideways drag is Android's Back.
+        most = size()[0] - int(40 * dpi)
+        print("    the deck:", cards, "of", size())
+        for where, x in (("on it", (left + right) // 2), ("on the one at the back", min(cards[-1][0][2] - 12, most))):
+            drag(x, y, x - 120 * dpi, y)
             time.sleep(1)
             # One look for both: Undo is only there for a few seconds.
             seen = nodes()
