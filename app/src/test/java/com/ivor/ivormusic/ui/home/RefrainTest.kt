@@ -27,6 +27,9 @@ import com.ivor.ivormusic.data.HomeLayout
 import com.ivor.ivormusic.data.MusicQueueItem
 import com.ivor.ivormusic.data.NavTabLabels
 import com.ivor.ivormusic.data.Song
+import com.ivor.ivormusic.ui.components.MiniSkipCarousel
+import com.ivor.ivormusic.ui.components.miniSkipGesture
+import com.ivor.ivormusic.ui.components.rememberMiniSkipState
 import com.ivor.ivormusic.ui.components.rememberNavBarScrubState
 import kotlin.math.cos
 import kotlin.math.sin
@@ -119,6 +122,40 @@ class RefrainTest {
         assertEquals("end true", seen.last())
         assertTrue("move" in seen)
         assertEquals("the hold is not a tap", 1, taps)
+    }
+
+    @Test fun `a push of forty dp skips from the circle, slowly, and a nudge does not`() {
+        val asked = mutableListOf<String>()
+        compose.setContent {
+            val skip = rememberMiniSkipState("now", "after", "before", { asked += "next" }, { asked += "previous" })
+            Box(
+                Modifier.size(REFRAIN_CIRCLE).testTag("circle")
+                    .refrainHold(true, { asked += "hold" }, {}, {})
+                    .miniSkipGesture(skip),
+            ) {
+                MiniSkipCarousel(
+                    state = skip, modifier = Modifier.size(52.dp), previousLabel = "", nextLabel = "",
+                    previous = "before", next = "after", neighbour = { Box(Modifier.size(52.dp)) },
+                ) { Box(Modifier.size(52.dp).clickable { asked += "tap" }) }
+            }
+        }
+        // Unfolded there are 50dp between the circle's middle and the edge of
+        // the screen, so this is about as far as a push toward it can go.
+        fun push(dp: Int) {
+            compose.onNodeWithTag("circle").performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(dp.dp.toPx() / 10, 0f), delayMillis = 30) }
+                up()
+            }
+            compose.waitForIdle()
+        }
+        push(-20)
+        assertEquals(emptyList<String>(), asked)
+        push(-40)
+        assertEquals(listOf("next"), asked)
+        compose.mainClock.advanceTimeBy(4_000)
+        push(40)
+        assertEquals(listOf("next", "previous"), asked)
     }
 
     private var played: String? = null

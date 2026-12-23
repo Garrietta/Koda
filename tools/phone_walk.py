@@ -353,8 +353,10 @@ def walks():
     instrument("leaveSomethingToPlay")
     adb("logcat", "-c")
     walk("folded")
-    sh("wm size 1968x2184")
-    sh("wm density 380")
+    # The Fold's inner screen at half its sharpness: the same layout, a quarter
+    # of the pixels for a machine that draws them without a graphics chip.
+    sh("wm size 984x1092")
+    sh("wm density 190")
     time.sleep(5)
     walk("unfolded")
     sh("wm size reset")
