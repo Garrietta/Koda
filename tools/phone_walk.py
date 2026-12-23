@@ -315,9 +315,9 @@ def walk_bar(shape):
     print("    name", at["name"], "play", at["play"], "next", at["next"], "tabs", tabs)
     top, foot = middle(at["play"])[1] - 34 * dpi, middle(at["play"])[1] + 34 * dpi
     check(at["next"] is not None, f"{shape}: and a next button")
-    check(sum(w == name for w, _, _ in at["seen"]) == 1, f"{shape}: Home names the song once")
     if shape == "folded":
         check(len(tabs) == 4 and all(b[1] >= foot - 2 for b in tabs.values()), f"{shape}: it stands above the four tabs")
+        page = width
     else:
         page = min((b[0] for w, _, b in at["seen"] if w == "All"), default=0)
         rail = max(b[2] for b in tabs.values())
@@ -325,7 +325,9 @@ def walk_bar(shape):
         under = [(w, b) for w, _, b in at["seen"] if w and rail <= b[0] and b[2] <= page and b[3] > top + 2 and b[1] < foot - 2 and
                  not (b[1] >= top - 2 and b[3] <= foot + 2)]
         check(not under, f"{shape}: nothing in the block runs under it {under[:3]}")
+        # Shelves on the page beside the block may well list the same song.
         print("    the block:", [(w, b) for w, _, b in at["seen"] if w and rail <= b[0] and b[2] <= page][-14:])
+    check(sum(w == name and b[2] <= page for w, _, b in at["seen"]) == 1, f"{shape}: Home's block leaves the name to it")
     press = lambda box, wait: (sh("input tap %d %d" % middle(box)), time.sleep(wait))
     press(at["play"], 7)
     check(is_playing(), f"{shape}: its button plays")
@@ -397,10 +399,17 @@ def walk(shape):
     # Unfolded the edge of the screen cuts it short, so it takes less time as well,
     # or the first third of a second would hardly move and read as a hold too.
     to = max(6, at[0] - 90 * dpi)
-    swipe(at[0], at[1], to, at[1], int(700 * (at[0] - to) / (90 * dpi)))
-    time.sleep(4)
-    second = title()
-    check(second != first, f"{shape}: a push to the side changes the song ({first} to {second})")
+    # The end of a swipe comes with the finger's lift, which no app counts as
+    # travel, and here the last move before it can be halfway. A phone sends
+    # one every few milliseconds; this gets three goes and says how many.
+    # RefrainTest has the distance itself.
+    for go in range(1, 4):
+        swipe(at[0], at[1], to, at[1], int(700 * (at[0] - to) / (90 * dpi)))
+        time.sleep(4)
+        second = title()
+        if second != first:
+            break
+    check(second != first, f"{shape}: a push to the side changes the song ({first} to {second}, go {go})")
     print("   ", playing())
     swipe(at[0], at[1], at[0] + 90 * dpi, at[1], 700)
     time.sleep(4)
