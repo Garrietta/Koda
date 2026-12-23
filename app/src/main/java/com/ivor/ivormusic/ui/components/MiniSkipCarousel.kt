@@ -66,15 +66,16 @@ internal object MiniSkip {
 
     /**
      * How far a drag has to go to commit, in a window [width] px wide: [most],
-     * or half the window where that is shorter. A cover standing alone is
+     * or a quarter of the window where that is shorter. A cover standing alone is
      * only 52dp across, and asking it for the full bar's distance meant
      * pushing the song well out of its own circle before anything happened -
      * and unfolded, where the circle stands 50dp from the edge of the screen,
-     * further than there is room for.
+     * further than there is room for. Android keeps the first 8 to 16dp of a
+     * drag to itself, so what the thumb travels is that much more than this.
      */
     fun threshold(width: Float, most: Float): Float = if (width > 0f) minOf(most, width * NARROW_SHARE) else most
 
-    private const val NARROW_SHARE = 0.5f
+    private const val NARROW_SHARE = 0.25f
 
     /**
      * What a release commits to. Distance or a fling in the direction of the
