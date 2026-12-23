@@ -66,13 +66,15 @@ internal object MiniSkip {
 
     /**
      * How far a drag has to go to commit, in a window [width] px wide: [most],
-     * or most of the window where that is shorter. A cover standing alone is
+     * or half the window where that is shorter. A cover standing alone is
      * only 52dp across, and asking it for the full bar's distance meant
-     * pushing the song well out of its own circle before anything happened.
+     * pushing the song well out of its own circle before anything happened -
+     * and unfolded, where the circle stands 50dp from the edge of the screen,
+     * further than there is room for.
      */
     fun threshold(width: Float, most: Float): Float = if (width > 0f) minOf(most, width * NARROW_SHARE) else most
 
-    private const val NARROW_SHARE = 0.7f
+    private const val NARROW_SHARE = 0.5f
 
     /**
      * What a release commits to. Distance or a fling in the direction of the

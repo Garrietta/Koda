@@ -260,12 +260,13 @@ def walk(shape):
     time.sleep(3)
     check(not is_playing(), f"{shape}: another pauses")
     first = title()
-    drag(at[0], at[1], at[0] - 60 * dpi, at[1], 3)
+    # One slow swipe: separate events come far enough apart here to read as a hold.
+    swipe(at[0], at[1], max(6, at[0] - 90 * dpi), at[1], 700)
     time.sleep(4)
     second = title()
     check(second != first, f"{shape}: a push to the side changes the song ({first} to {second})")
     print("   ", playing())
-    drag(at[0], at[1], at[0] + 60 * dpi, at[1], 3)
+    swipe(at[0], at[1], at[0] + 90 * dpi, at[1], 700)
     time.sleep(4)
     check(second != first and title() == first, f"{shape}: and back ({title()})")
     swipe(at[0], at[1], at[0], at[1] - 260 * dpi, 200)
@@ -294,6 +295,7 @@ def walk(shape):
         ok = tap(name, wait=5)
         print(f"    {name}:", " / ".join(words())[:260])
         check(ok and circle() is not None, f"{shape}: {name} opens with the dock still there")
+    sh("cmd media_session dispatch pause")
     tap("Home", wait=3)
     names = [w for w in words() if w.startswith("Play ") and " by " in w]
     if check(bool(names), f"{shape}: the deck is on Home ({names[:3]})"):

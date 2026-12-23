@@ -353,8 +353,8 @@ private fun Deck(next: List<MusicQueueItem>, height: Dp, onPlay: (MusicQueueItem
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = Refrain.Space.page)
             .height(height)
+            // Before the margin: the last card reaches out into it.
             .pointerInput(front.id) {
                 val far = TAKES_OUT_AFTER.toPx()
                 val away = size.width * CARD_WIDTH * 1.5f
@@ -381,7 +381,8 @@ private fun Deck(next: List<MusicQueueItem>, height: Dp, onPlay: (MusicQueueItem
                         ticked = past
                     },
                 )
-            },
+            }
+            .padding(horizontal = Refrain.Space.page),
     ) {
         val width = maxWidth * CARD_WIDTH
         next.take(DECK.size).forEachIndexed { index, item ->

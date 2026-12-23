@@ -151,6 +151,15 @@ class RefrainTest {
         assertEquals(1, undone)
     }
 
+    @Test fun `a flick that starts on the very edge of the card at the back is the same flick`() {
+        playing = song("now")
+        stage()
+        compose.onNodeWithContentDescription("Play Song c by Artist c").performTouchInput { swipeLeft(startX = right - 2f, endX = right - 400f) }
+        compose.waitForIdle()
+        assertEquals("nothing was played", null, played)
+        assertEquals(listOf("b", "c", "d", "e"), next.map { it.song.id })
+    }
+
     @Test fun `a short pull leaves the queue alone`() {
         playing = song("now")
         stage()
