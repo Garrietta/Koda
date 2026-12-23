@@ -120,16 +120,27 @@ class MiniSkipState internal constructor(
     private val mostThresholdPx: Float,
     private val flingVelocityPx: Float,
     private val resistPx: Float,
+    private val alonePx: Float,
 ) {
     internal val offset = Animatable(0f)
     internal var widthPx by mutableFloatStateOf(0f)
+
+    /**
+     * True while only the cover shows: the bar shrunk to a bubble, or the
+     * circle in the Refrain dock. The row in it is still laid out at the full
+     * bar's width, so [widthPx] says nothing about how far the song slides.
+     */
+    internal var standsAlone: () -> Boolean = { false }
+
+    /** From one song to the next: the window, or just the cover and a gap. */
+    internal val stepPx get() = if (standsAlone()) alonePx else widthPx
 
     /** Keys of the items either side, null where there is none. */
     internal var nextKey: Any? = null
     internal var previousKey: Any? = null
     private val hasNext get() = nextKey != null
     private val hasPrevious get() = previousKey != null
-    private val thresholdPx get() = MiniSkip.threshold(widthPx, mostThresholdPx)
+    private val thresholdPx get() = MiniSkip.threshold(stepPx, mostThresholdPx)
     /** The item on show, kept current from composition. */
     internal var contentKey: Any? = null
     internal var onNext: () -> Unit = {}
@@ -155,7 +166,7 @@ class MiniSkipState internal constructor(
     internal fun drag(amount: Float) {
         if (awaiting) return
         raw += amount
-        val shown = MiniSkip.displayed(raw, widthPx, hasNext, hasPrevious, resistPx)
+        val shown = MiniSkip.displayed(raw, stepPx, hasNext, hasPrevious, resistPx)
         val canCommit = if (raw < 0f) hasNext else hasPrevious
         val nowCrossed = canCommit && abs(raw) > thresholdPx
         if (nowCrossed && !crossed) haptics.threshold()
@@ -177,7 +188,7 @@ class MiniSkipState internal constructor(
         committing = true
         startKey = contentKey
         expectedKey = if (direction == MiniSkip.Direction.NEXT) nextKey else previousKey
-        val target = if (direction == MiniSkip.Direction.NEXT) -widthPx else widthPx
+        val target = if (direction == MiniSkip.Direction.NEXT) -stepPx else stepPx
         val commit = ++commitSeq
         scope.launch {
             offset.animateTo(target, SLIDE_IN)
@@ -237,6 +248,7 @@ fun rememberMiniSkipState(): MiniSkipState {
                 mostThresholdPx = MINI_SKIP_THRESHOLD.toPx(),
                 flingVelocityPx = MINI_SKIP_FLING.toPx(),
                 resistPx = MINI_SKIP_RESIST.toPx(),
+                alonePx = MINI_SKIP_ALONE.toPx(),
             )
         }
     }
@@ -385,8 +397,8 @@ fun <T : Any> MiniSkipCarousel(
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val offset = state.offset.value
-                    translationX = offset + state.widthPx
-                    alpha = if (offset < 0f) min(1f, abs(offset) / (state.widthPx * 0.35f).coerceAtLeast(1f)) else 0f
+                    translationX = offset + state.stepPx
+                    alpha = if (offset < 0f) min(1f, abs(offset) / (state.stepPx * 0.35f).coerceAtLeast(1f)) else 0f
                 }
             ) { neighbour(drawnNext) }
         }
@@ -394,8 +406,8 @@ fun <T : Any> MiniSkipCarousel(
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val offset = state.offset.value
-                    translationX = offset - state.widthPx
-                    alpha = if (offset > 0f) min(1f, offset / (state.widthPx * 0.35f).coerceAtLeast(1f)) else 0f
+                    translationX = offset - state.stepPx
+                    alpha = if (offset > 0f) min(1f, offset / (state.stepPx * 0.35f).coerceAtLeast(1f)) else 0f
                 }
             ) { neighbour(drawnPrevious) }
         }
@@ -413,5 +425,8 @@ private class IdleNeighbours<T> {
  * of a bar, and a skip that needs half the screen of travel reads as a dismiss.
  */
 private val MINI_SKIP_THRESHOLD = 72.dp
+
+/** From one cover to the next where the cover stands alone: itself, 52dp, and the row's own gap. */
+private val MINI_SKIP_ALONE = 64.dp
 private val MINI_SKIP_FLING = 700.dp
 private val MINI_SKIP_RESIST = 28.dp

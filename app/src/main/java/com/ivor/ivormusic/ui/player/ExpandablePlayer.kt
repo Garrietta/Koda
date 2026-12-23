@@ -459,6 +459,7 @@ fun ExpandablePlayer(
         onNext = { nextItem?.let { viewModel.skipToQueueItem(it.id) } },
         onPrevious = { previousItem?.let { viewModel.skipToQueueItem(it.id) } },
     )
+    androidx.compose.runtime.SideEffect { miniSkip.standsAlone = { bubbleFraction() > 0.5f } }
 
     // Container
     Box(

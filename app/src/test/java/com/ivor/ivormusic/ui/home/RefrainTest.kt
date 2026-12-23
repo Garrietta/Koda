@@ -3,6 +3,7 @@ package com.ivor.ivormusic.ui.home
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
@@ -128,13 +129,15 @@ class RefrainTest {
         val asked = mutableListOf<String>()
         compose.setContent {
             val skip = rememberMiniSkipState("now", "after", "before", { asked += "next" }, { asked += "previous" })
+            skip.standsAlone = { true }
             Box(
                 Modifier.size(REFRAIN_CIRCLE).testTag("circle")
                     .refrainHold(true, { asked += "hold" }, {}, {})
                     .miniSkipGesture(skip),
             ) {
                 MiniSkipCarousel(
-                    state = skip, modifier = Modifier.size(52.dp), previousLabel = "", nextLabel = "",
+                    // The row keeps the full bar's width inside the circle, as it does in the app.
+                    state = skip, modifier = Modifier.requiredSize(400.dp, 52.dp), previousLabel = "", nextLabel = "",
                     previous = "before", next = "after", neighbour = { Box(Modifier.size(52.dp)) },
                 ) { Box(Modifier.size(52.dp).clickable { asked += "tap" }) }
             }
