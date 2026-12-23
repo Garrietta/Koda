@@ -87,10 +87,10 @@ class CarWalkTest {
      * from an ordinary web server, so that it can play without an account.
      */
     @Test fun leaveSomethingToPlay() = runBlocking {
-        com.ivor.ivormusic.data.ThemePreferences(context).apply {
-            setOnboardingCompleted(true)
-            setVideoMode(false)
-        }
+        // Written as stored rather than through the app's own classes, so this
+        // test also runs against an earlier version of them.
+        context.getSharedPreferences("ivor_music_theme_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("onboarding_completed", true).putBoolean("video_mode", false).commit()
         com.ivor.ivormusic.data.TasteProfileStore(context).setupSeen = true
         val connected = CompletableDeferred<Boolean>()
         val browser = withContext(Dispatchers.Main) {

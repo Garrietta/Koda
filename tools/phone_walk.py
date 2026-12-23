@@ -110,33 +110,36 @@ def frames(seconds):
 
 
 def scroll():
+    """Processor time for the same twelve swipes. The emulator draws without a
+    graphics chip, so how long its frames take says nothing about a phone."""
     w, h = size()
-    sh(f"dumpsys gfxinfo {APP} reset")
+    before = cpu_ticks()
     for _ in range(6):
         swipe(w / 2, h * .72, w / 2, h * .3, 180)
         time.sleep(.5)
     for _ in range(6):
         swipe(w / 2, h * .35, w / 2, h * .75, 180)
         time.sleep(.5)
-    info = sh(f"dumpsys gfxinfo {APP}")
-    pick = lambda p: float((re.search(p, info) or [0, 0])[1])
-    return {"slow %": pick(r"Janky frames: \d+ \(([\d.]+)%"), "50th ms": pick(r"50th percentile: (\d+)"),
-            "90th ms": pick(r"90th percentile: (\d+)"), "99th ms": pick(r"99th percentile: (\d+)")}
+    return (cpu_ticks() - before) * 10
 
 
 def start_playing():
-    for label in ("Play", "Pause"):
+    # Each version has its own play button; the media key is the same in both.
+    for _ in range(3):
         if is_playing():
             return True
-        tap(label, wait=6)
+        sh("cmd media_session dispatch play")
+        time.sleep(5)
     return is_playing()
 
 
 def measure(name, results):
     print(adb("install", "-r", "-g", "-t", f"apks/{name}.apk").strip(), name)
     sh(f"cmd package compile -m speed -f {APP}")
-    launch()
-    time.sleep(8)
+    # The first starts after an install are slower whichever version it is.
+    for _ in range(3):
+        launch()
+        time.sleep(6)
     out = results.setdefault(name, {})
     keep = lambda key, value: out.setdefault(key, []).append(value)
     for _ in range(8):
@@ -148,8 +151,8 @@ def measure(name, results):
         time.sleep(2)
     time.sleep(8)
     print("   on screen:", " / ".join(words())[:400])
-    for key, value in scroll().items():
-        keep(f"Home scroll {key}", value)
+    keep("Home, twelve swipes: cpu ms", scroll())
+    time.sleep(3)
     fps, cpu = frames(10)
     keep("Home still, silent: frames/s", fps)
     keep("Home still, silent: cpu %", cpu)
@@ -180,6 +183,102 @@ def instrument(method):
     print(f"--- {method}:", "ok" if "OK (1 test)" in out else out.strip()[-1500:])
 
 
+def check(ok, what):
+    print(("ok      " if ok else "PROBLEM ") + what)
+    if not ok:
+        problems.append(what)
+    return ok
+
+
+def circle():
+    """The middle of the dock: between the two inner places, on whichever side they stand."""
+    seen = {w: b for w, _, b in nodes() if w in ("Search", "DJ")}
+    if len(seen) < 2:
+        return None
+    a, b = seen["Search"], seen["DJ"]
+    w, h = size()
+    if abs(a[1] - b[1]) < abs(a[0] - b[0]):
+        return (a[2] + b[0]) // 2, (a[1] + a[3]) // 2 - int(h * .012)
+    return (a[0] + a[2]) // 2, (a[3] + b[1]) // 2
+
+
+def hold(at, dx, dy):
+    x, y = at
+    sh(f"input motionevent DOWN {x} {y}; sleep 0.7; input motionevent MOVE {x + dx // 2} {y + dy // 2}; "
+       f"input motionevent MOVE {x + dx} {y + dy}; sleep 0.4; uiautomator dump /data/local/tmp/held.xml; input motionevent UP {x + dx} {y + dy}")
+    time.sleep(3)
+
+
+def title():
+    return playing()[1].split(",")[0]
+
+
+def walk(shape):
+    """The Refrain layout by touch, on the screen as it is."""
+    print(f"\n=== walking, {shape}, {size()}")
+    sh("cmd media_session dispatch pause")
+    launch()
+    time.sleep(9)
+    print("   ", " / ".join(words())[:600])
+    dpi = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+    at = circle()
+    if not check(at is not None, f"{shape}: the dock names Search and DJ either side of the circle"):
+        return
+    print("    circle at", at)
+    check("Next" in words(), f"{shape}: Home opens on what plays next")
+    before = is_playing()
+    sh(f"input tap {at[0]} {at[1]}")
+    time.sleep(7)
+    check(not before and is_playing(), f"{shape}: a tap on the circle plays")
+    sh(f"input tap {at[0]} {at[1]}")
+    time.sleep(3)
+    check(not is_playing(), f"{shape}: another pauses")
+    first = title()
+    swipe(at[0], at[1], at[0] - 90 * dpi, at[1], 160)
+    time.sleep(4)
+    second = title()
+    check(second != first, f"{shape}: a push to the side changes the song ({first} to {second})")
+    swipe(at[0], at[1], at[0] + 90 * dpi, at[1], 160)
+    time.sleep(4)
+    check(title() == first, f"{shape}: and back ({title()})")
+    swipe(at[0], at[1], at[0], at[1] - 260 * dpi, 200)
+    time.sleep(3)
+    check(circle() is None, f"{shape}: a pull up opens the player")
+    print("   ", " / ".join(words())[:300])
+    sh("input keyevent 4")
+    time.sleep(3)
+    check(circle() is not None, f"{shape}: Back closes it again")
+    standing = shape == "unfolded"
+    state = is_playing()
+    hold(at, int(130 * dpi) if standing else 0, 0 if standing else int(-130 * dpi))
+    now = words()
+    check(circle() is None, f"{shape}: hold and slide to what\u2019s next opens the queue")
+    print("   ", " / ".join(now)[:300])
+    check(is_playing() == state, f"{shape}: holding does not pause or play")
+    sh("input keyevent 4")
+    time.sleep(2)
+    if circle() is None:
+        sh("input keyevent 4")
+        time.sleep(2)
+    hold(at, 0, 12)
+    check(circle() is not None, f"{shape}: letting go without choosing does nothing")
+    tab = {"Search": "Search", "DJ": "DJ", "Library": "Library"}
+    for name in tab:
+        ok = tap(name, wait=5)
+        print(f"    {name}:", " / ".join(words())[:260])
+        check(ok and circle() is not None, f"{shape}: {name} opens with the dock still there")
+    tap("Home", wait=3)
+    names = [w for w in words() if w.startswith("Play ") and " by " in w]
+    if check(bool(names), f"{shape}: the deck is on Home ({names[:3]})"):
+        x, y = find(names[0])
+        swipe(x, y, x - 220 * dpi, y, 200)
+        time.sleep(2)
+        after = [w for w in words() if w.startswith("Play ") and " by " in w]
+        check(names[0] not in after, f"{shape}: a flick takes the next song out")
+        check(tap("Undo", wait=2) and names[0] in words(), f"{shape}: Undo puts it back")
+    check(APP in sh("dumpsys activity activities | grep -m1 ResumedActivity"), f"{shape}: still running")
+
+
 def main():
     adb("root")
     time.sleep(3)
@@ -192,9 +291,8 @@ def main():
     instrument("leaveSomethingToPlay")
     results = {}
     if "walk" not in sys.argv:
-        for _ in range(2):
-            for name in ("baseline", "new"):
-                measure(name, results)
+        for name in ("baseline", "new", "new", "baseline"):
+            measure(name, results)
         print("\n%-40s %10s %10s" % ("median", "baseline", "new"))
         for key in results["new"]:
             old, new = (statistics.median(results[n].get(key, [0])) for n in ("baseline", "new"))
@@ -202,5 +300,22 @@ def main():
         print("cold starts:", {n: results[n].get("cold start ms") for n in results})
 
 
+def walks():
+    print(adb("install", "-r", "-g", "-t", "apks/new.apk").strip(), "new")
+    instrument("leaveSomethingToPlay")
+    adb("logcat", "-c")
+    walk("folded")
+    sh("wm size 1968x2184")
+    sh("wm density 380")
+    time.sleep(5)
+    walk("unfolded")
+    sh("wm size reset")
+    sh("wm density reset")
+    crashes = [line for line in adb("logcat", "-d").splitlines() if "FATAL EXCEPTION" in line or "ANR in " + APP in line]
+    check(not crashes, f"no crashes {crashes[:3]}")
+
+
 main()
+walks()
+print("\nPROBLEMS\n" + "\n".join(problems) if problems else "\nNo problems")
 sys.exit(1 if problems else 0)
