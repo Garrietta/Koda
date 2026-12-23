@@ -92,6 +92,7 @@ class CarWalkTest {
         context.getSharedPreferences("ivor_music_theme_prefs", Context.MODE_PRIVATE).edit()
             .putBoolean("onboarding_completed", true).putBoolean("video_mode", false).commit()
         com.ivor.ivormusic.data.TasteProfileStore(context).setupSeen = true
+        com.ivor.ivormusic.data.UpdatePromptStore(context).markWhatsNewSeen(com.ivor.ivormusic.BuildConfig.VERSION_NAME)
         val connected = CompletableDeferred<Boolean>()
         val browser = withContext(Dispatchers.Main) {
             lateinit var made: MediaBrowser

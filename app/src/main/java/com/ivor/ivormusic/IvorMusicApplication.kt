@@ -33,15 +33,7 @@ class IvorMusicApplication : Application(), ImageLoaderFactory {
         CrashReporter.install(this)
         // Browse responses kept on disk, so pages seen before open at once.
         com.ivor.ivormusic.data.youtube.BrowseCache.init(cacheDir)
-        // Reconcile the persisted periodic job with the user's current opt-in.
-        // The setting handler does the same immediately when the value changes.
-        com.ivor.ivormusic.work.UploadCheckWorker.sync(this)
-        com.ivor.ivormusic.work.ScheduledBackupWorker.sync(this)
-        // Podcast feeds refresh silently in the background whether or not
-        // the app is opened; this only schedules the job, it never fetches.
-        PodcastRefreshWorker.sync(this)
-        // The AI DJ's set is built ahead: nightly, and now if none is ready.
-        com.ivor.ivormusic.work.DjPrebuildWorker.sync(this)
+        warmUp()
         // App-foreground podcast refresh: the first activity starting means
         // the app came to the foreground. Debounced in the repository to one
         // round per hour, shared with the tab-visible and worker triggers.
@@ -52,6 +44,42 @@ class IvorMusicApplication : Application(), ImageLoaderFactory {
         // and every failure stays contained so a missing Discord install
         // cannot reach startup.
         com.ivor.ivormusic.presence.DiscordPresenceManager.start(this)
+    }
+
+    /**
+     * Reads what the first screen is about to ask for, off the main thread.
+     *
+     * [judgement December 2026] The view models build their stores while the
+     * first frame waits, and each of these is a file to parse, a key to fetch
+     * from the keystore or a question for the media index. All of them are
+     * shared by the process and built behind a lock, so a screen that gets
+     * there first waits for no longer than it used to.
+     */
+    private fun warmUp() {
+        for (store in listOf<() -> Unit>(
+            { com.ivor.ivormusic.data.ProfileManager.sharedPrefs(this); com.ivor.ivormusic.data.LikedSongsRepository(this) },
+            { com.ivor.ivormusic.data.DownloadRepository.getInstance(this) },
+            { com.ivor.ivormusic.data.PlaylistRepository(this) },
+        )) appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                store()
+            } catch (e: Exception) {
+                // Whoever needs it builds it again and reports it there.
+                com.ivor.ivormusic.util.KLog.w("Rondo", "Warming up a store failed", e)
+            }
+        }
+        // The jobs only need to be on the books, not before the first frame.
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Reconciled with the user's current opt-in. The setting's handler
+            // does the same at once when the value changes.
+            com.ivor.ivormusic.work.UploadCheckWorker.sync(this@IvorMusicApplication)
+            com.ivor.ivormusic.work.ScheduledBackupWorker.sync(this@IvorMusicApplication)
+            // Podcast feeds refresh silently whether or not the app is opened;
+            // this only schedules the job, it never fetches.
+            PodcastRefreshWorker.sync(this@IvorMusicApplication)
+            // The AI DJ's set is built ahead: nightly, and now if none is ready.
+            com.ivor.ivormusic.work.DjPrebuildWorker.sync(this@IvorMusicApplication)
+        }
     }
 
     /**

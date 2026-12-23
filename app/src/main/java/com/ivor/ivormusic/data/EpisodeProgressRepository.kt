@@ -85,7 +85,8 @@ class EpisodeProgressRepository(context: Context) {
                     if (file.exists()) {
                         val stored: Map<String, EpisodeProgress> =
                             json.decodeFromString(file.readText())
-                        _progress.value = stored
+                        // Played before the file was read: the newer of the two stands.
+                        _progress.value = stored + _progress.value
                     }
                 } catch (e: Exception) {
                     KLog.w(TAG, "Failed to load episode progress", e)
@@ -125,9 +126,11 @@ class EpisodeProgressRepository(context: Context) {
         }
         _progress.value = next
         ioScope.launch {
+            // Never before what is stored has been read, or it would be written over.
+            loadMutex.withLock { }
             persistMutex.withLock {
                 try {
-                    storeFile().writeText(json.encodeToString(_progress.value))
+                    storeFile().replaceText(json.encodeToString(_progress.value))
                 } catch (e: Exception) {
                     KLog.w(TAG, "Failed to persist episode progress", e)
                 }

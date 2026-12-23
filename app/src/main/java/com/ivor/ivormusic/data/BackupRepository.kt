@@ -288,6 +288,8 @@ class BackupRepository(context: Context) {
             Context.MODE_PRIVATE
         )
 
+        // A like made a moment ago may still be on its way to its file.
+        LikedSongsRepository.writeNow()
         val liked = appContext.getSharedPreferences(LikedSongsRepository.PREFS_NAME, Context.MODE_PRIVATE)
         val searches = appContext.getSharedPreferences(SearchHistoryRepository.PREFS_NAME, Context.MODE_PRIVATE)
         val uploads = appContext.getSharedPreferences(UploadCheckRepository.PREFS_NAME, Context.MODE_PRIVATE)

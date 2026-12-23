@@ -1136,6 +1136,8 @@ class AiDjRepository(context: Context) {
                 }
                 return@withContext parseSubgenres(responseBody)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             KLog.w(TAG, "Subgenre suggestions failed", e)
             return@withContext Result.failure(e)

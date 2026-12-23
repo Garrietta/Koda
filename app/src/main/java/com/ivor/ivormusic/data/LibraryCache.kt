@@ -40,8 +40,8 @@ class LibraryCache(private val context: Context) {
 
     suspend fun saveLikedSongs(songs: List<Song>) = withContext(Dispatchers.IO) {
         try {
-            cacheFile.writeText(json.encodeToString(songs))
-            ownerFile.writeText(activeProfile())
+            cacheFile.replaceText(json.encodeToString(songs))
+            ownerFile.replaceText(activeProfile())
         } catch (e: Exception) {
             // Cache write failures are non-fatal
         }

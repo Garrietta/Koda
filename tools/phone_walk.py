@@ -123,6 +123,19 @@ def scroll():
     return (cpu_ticks() - before) * 10
 
 
+def settle():
+    """Closes whatever opened over the app by itself, and says so."""
+    for _ in range(3):
+        seen = words()
+        over = next((w for w in ("Later", "Not now", "Got it", "Continue") if w in seen), None)
+        if over is None and "What's new" not in seen:
+            return
+        print("    closing:", " / ".join(seen)[:80])
+        if not (over and tap(over)):
+            sh("input keyevent 4")
+            time.sleep(2)
+
+
 def start_playing():
     # Each version has its own play button; the media key is the same in both.
     for _ in range(3):
@@ -140,6 +153,7 @@ def measure(name, results):
     for _ in range(3):
         launch()
         time.sleep(6)
+        settle()
     out = results.setdefault(name, {})
     keep = lambda key, value: out.setdefault(key, []).append(value)
     for _ in range(8):
@@ -219,6 +233,7 @@ def walk(shape):
     sh("cmd media_session dispatch pause")
     launch()
     time.sleep(9)
+    settle()
     print("   ", " / ".join(words())[:600])
     dpi = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
     at = circle()

@@ -478,6 +478,7 @@ class DownloadRepository private constructor(private val context: Context) {
             throw e
         } catch (e: Exception) {
             KLog.e(TAG, "Error loading downloads", e)
+            if (e is org.json.JSONException) downloadsFile.setAside(TAG)
             _downloadedSongs.value = emptyList()
         }
     }
@@ -544,7 +545,7 @@ class DownloadRepository private constructor(private val context: Context) {
                 }
                 jsonArray.put(obj)
             }
-            downloadsFile.writeText(jsonArray.toString())
+            downloadsFile.replaceText(jsonArray.toString())
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -597,6 +598,7 @@ class DownloadRepository private constructor(private val context: Context) {
             throw e
         } catch (e: Exception) {
             KLog.e(TAG, "Error loading video downloads", e)
+            if (e is org.json.JSONException) videosFile.setAside(TAG)
             _downloadedVideos.value = emptyList()
         }
     }
@@ -617,7 +619,7 @@ class DownloadRepository private constructor(private val context: Context) {
                     }
                 )
             }
-            videosFile.writeText(jsonArray.toString())
+            videosFile.replaceText(jsonArray.toString())
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

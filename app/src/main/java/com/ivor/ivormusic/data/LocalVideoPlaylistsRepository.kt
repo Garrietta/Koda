@@ -209,7 +209,7 @@ class LocalVideoPlaylistsRepository(context: Context) {
 
     private fun persist(playlist: LocalVideoPlaylist) {
         try {
-            File(dir, fileNameFor(playlist.id)).writeText(encode(playlist).toString())
+            File(dir, fileNameFor(playlist.id)).replaceText(encode(playlist).toString())
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

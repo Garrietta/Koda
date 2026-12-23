@@ -92,7 +92,7 @@ class AudioProfileStore(context: Context) {
             val snapshot = map.values.toList()
             withContext(Dispatchers.IO) {
                 runCatching {
-                    file.writeText(
+                    file.replaceText(
                         json.encodeToString(
                             kotlinx.serialization.builtins.ListSerializer(AudioProfile.serializer()),
                             snapshot

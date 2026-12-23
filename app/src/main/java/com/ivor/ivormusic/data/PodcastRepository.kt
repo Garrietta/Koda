@@ -92,6 +92,7 @@ class PodcastRepository(context: Context) {
                     loaded = true
                 } catch (e: Exception) {
                     KLog.w(TAG, "Failed to load podcast store", e)
+                    if (e is IllegalArgumentException) storeFile.setAside(TAG)
                     loaded = true
                 }
             }
@@ -138,6 +139,8 @@ class PodcastRepository(context: Context) {
                 persistLocked()
                 Result.success(feed)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             KLog.w(TAG, "Failed to add podcast feed $url", e)
             Result.failure(e)
@@ -175,6 +178,8 @@ class PodcastRepository(context: Context) {
                 persistLocked()
                 Result.success(episodes.size)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             KLog.w(TAG, "Failed to refresh podcast feed ${feed.feedUrl}", e)
             Result.failure(e)
@@ -305,7 +310,7 @@ class PodcastRepository(context: Context) {
         try {
             prefs.edit().putStringSet(KEY_FEED_IDS, _feeds.value.map { it.id }.toSet())
                 .apply()
-            storeFile.writeText(
+            storeFile.replaceText(
                 json.encodeToString(
                     PodcastStore(
                         feeds = _feeds.value,

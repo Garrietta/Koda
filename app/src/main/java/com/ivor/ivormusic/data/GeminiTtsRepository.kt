@@ -127,6 +127,8 @@ class GeminiTtsRepository(
                         writeWav(outputFile, pcm)
                         return@withContext true
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     KLog.w(TAG, "Gemini TTS ($model) failed", e)
                     continue

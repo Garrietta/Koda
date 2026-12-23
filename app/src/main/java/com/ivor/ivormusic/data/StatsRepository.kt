@@ -104,7 +104,7 @@ class StatsRepository(private val context: Context) {
                 val trimmedHistory = if (history.size > MAX_HISTORY_ENTRIES) {
                     history.take(MAX_HISTORY_ENTRIES)
                 } else history
-                historyFile.writeText(json.encodeToString(trimmedHistory))
+                historyFile.replaceText(json.encodeToString(trimmedHistory))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -125,6 +125,7 @@ class StatsRepository(private val context: Context) {
             throw e
         } catch (e: Exception) {
             KLog.e(TAG, "Error loading history", e)
+            if (e is IllegalArgumentException) historyFile.setAside(TAG)
             emptyList()
         }
     }
@@ -264,7 +265,7 @@ class StatsRepository(private val context: Context) {
             if (entries.isEmpty()) {
                 if (historyFile.exists()) historyFile.delete()
             } else {
-                historyFile.writeText(json.encodeToString(entries))
+                historyFile.replaceText(json.encodeToString(entries))
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

@@ -246,7 +246,7 @@ jobs:
     - name: What the app said
       if: always()
       run: |
-        PATH="$ANDROID_HOME/platform-tools:$PATH" timeout 60 adb logcat -d | grep -E "AndroidRuntime|FATAL|ANR in|StrictMode| E [A-Z][A-Za-z]+(VM|ViewModel|Repository|Service|Activity)" | cut -c1-300 | tail -120 || true
+        PATH="$ANDROID_HOME/platform-tools:$PATH" timeout 60 adb logcat -d | grep -E "FATAL EXCEPTION|ANR in|E AndroidRuntime" | cut -c1-300 | tail -120 || true
 
   build-debug:
     name: Build Debug APK

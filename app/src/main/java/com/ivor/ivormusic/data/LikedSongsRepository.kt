@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -57,6 +58,34 @@ class LikedSongsRepository(context: Context) {
         private val _youtubeLikedIds = MutableStateFlow<Set<String>>(emptySet())
         private val LOCK = Any()
 
+        /**
+         * Lists on their way to the disk, by profile. [scar December 2026] A
+         * like is made on the main thread and used to rewrite every liked
+         * song's details there before the heart could move. The newest list
+         * waits here until the one writer gets to it, and is what a read in
+         * the meantime is given.
+         */
+        private val unwritten = java.util.concurrent.ConcurrentHashMap<File, List<Song>>()
+        private val disk = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+        )
+
+        /** Writes what is waiting now, on this thread: before the files themselves are read or copied. */
+        internal fun writeNow() {
+            unwritten.keys.toList().forEach(::write)
+        }
+
+        private fun write(file: File) {
+            val songs = unwritten[file] ?: return
+            try {
+                file.replaceText(json.encodeToString(songs))
+            } catch (e: Exception) {
+                KLog.e(TAG, "Error saving liked song metadata", e)
+            }
+            // A newer list than this one stays, for the write that came with it.
+            unwritten.remove(file, songs)
+        }
+
         /** The profile whose likes are in the flows, or null before the first load. */
         @Volatile
         private var loadedFor: String? = null
@@ -73,6 +102,7 @@ class LikedSongsRepository(context: Context) {
 
         /** Give [toProfileId] a copy of [fromProfileId]'s likes, if it has none. */
         internal fun copyProfileData(context: Context, fromProfileId: String, toProfileId: String) {
+            writeNow()
             ProfileManager.copyScopedPreferences(
                 context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
                 listOf(KEY_LIKED_SONGS), fromProfileId, toProfileId
@@ -134,6 +164,7 @@ class LikedSongsRepository(context: Context) {
     }
 
     private fun loadSongMetadata(songsFile: File): List<Song> {
+        unwritten[songsFile]?.let { return it }
         if (!songsFile.exists()) return emptyList()
         return try {
             val stored = json.decodeFromString<List<Song>>(songsFile.readText())
@@ -148,7 +179,7 @@ class LikedSongsRepository(context: Context) {
                     song.dateAdded?.let { song } ?: song.copy(dateAdded = anchor - index * 1000L)
                 }
                 try {
-                    songsFile.writeText(json.encodeToString(backfilled))
+                    songsFile.replaceText(json.encodeToString(backfilled))
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -160,19 +191,16 @@ class LikedSongsRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             KLog.e(TAG, "Error loading liked song metadata", e)
+            if (e is IllegalArgumentException) songsFile.setAside(TAG)
             emptyList()
         }
     }
 
     private fun saveSongMetadata(profileId: String, songs: List<Song>) {
         _likedSongs.value = songs
-        try {
-            songsFileFor(appContext, profileId).writeText(json.encodeToString(songs))
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            KLog.e(TAG, "Error saving liked song metadata", e)
-        }
+        val file = songsFileFor(appContext, profileId)
+        unwritten[file] = songs
+        disk.launch { write(file) }
     }
 
     /**

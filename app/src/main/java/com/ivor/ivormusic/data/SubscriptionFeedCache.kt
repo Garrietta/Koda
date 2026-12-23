@@ -57,7 +57,7 @@ class SubscriptionFeedCache(context: Context) {
                     v.publishedAtMs?.let { put("publishedAt", it) }
                 })
             }
-            file().writeText(
+            file().replaceText(
                 JSONObject().put("videos", array).put("fetchedAt", System.currentTimeMillis()).put("key", key).toString()
             )
         }

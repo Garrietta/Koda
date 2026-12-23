@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
@@ -19,13 +21,21 @@ import java.io.File
 import java.util.UUID
 import kotlin.random.Random
 
+/**
+ * The playlists kept on the device, one JSON file each.
+ *
+ * **One list for the process, and one edit at a time.** [scar December 2026]
+ * Home, the player and the service each hold an instance, and each used to hold
+ * a list of its own: an edit made through one read the playlist from that
+ * instance's copy and wrote the whole of it back, dropping whatever another had
+ * put in it since. A song added from the player could go when the playlist was
+ * next reordered in the Library.
+ */
 class PlaylistRepository(private val context: Context) {
 
     private val playlistDir = File(context.filesDir, "playlists")
     private val coversDir = File(context.filesDir, "playlist_covers")
     
-    // Cache of playlists
-    private val _userPlaylists = MutableStateFlow<List<UserPlaylist>>(emptyList())
     val userPlaylists: StateFlow<List<UserPlaylist>> = _userPlaylists.asStateFlow()
 
     private val json = Json { 
@@ -37,12 +47,14 @@ class PlaylistRepository(private val context: Context) {
     init {
         if (!playlistDir.exists()) playlistDir.mkdirs()
         if (!coversDir.exists()) coversDir.mkdirs()
-        loadPlaylists()
+        if (loadedFrom != playlistDir) synchronized(LOCK) { if (loadedFrom != playlistDir) loadPlaylists() }
     }
 
+    /** One edit, from reading the playlist to having it on the disk, with no other in between. */
+    private suspend fun <T> edit(block: suspend () -> T): T =
+        withContext(Dispatchers.IO) { edits.withLock { block() } }
+
     private fun loadPlaylists() {
-        // Load on background thread logic should be called from coroutine, but for init we do minimal
-        // We'll expose suspend functions for ops
         val files = playlistDir.listFiles { _, name -> name.endsWith(".json") }
         val loaded = files?.mapNotNull { file ->
             try {
@@ -56,9 +68,10 @@ class PlaylistRepository(private val context: Context) {
         }?.sortedByDescending { it.createdAt } ?: emptyList()
         
         _userPlaylists.value = loaded
+        loadedFrom = playlistDir
     }
     
-    suspend fun refreshPlaylists() = withContext(Dispatchers.IO) {
+    suspend fun refreshPlaylists() = edit {
         loadPlaylists()
     }
 
@@ -72,7 +85,7 @@ class PlaylistRepository(private val context: Context) {
         name: String,
         description: String?,
         coverSeeds: Pair<Int, Int>? = null
-    ): String = withContext(Dispatchers.IO) {
+    ): String = edit {
         val id = UUID.randomUUID().toString()
         val coverPath = generateCoverArt(name, id, coverSeeds)
 
@@ -85,15 +98,15 @@ class PlaylistRepository(private val context: Context) {
         )
         
         savePlaylist(newPlaylist)
-        return@withContext id
+        return@edit id
     }
     
-    suspend fun addSongToPlaylist(playlistId: String, song: Song) = withContext(Dispatchers.IO) {
+    suspend fun addSongToPlaylist(playlistId: String, song: Song) = edit {
         val currentList = _userPlaylists.value
-        val playlist = currentList.find { it.id == playlistId } ?: return@withContext
+        val playlist = currentList.find { it.id == playlistId } ?: return@edit
         
         // Check if song already exists
-        if (playlist.songs.any { it.id == song.id }) return@withContext
+        if (playlist.songs.any { it.id == song.id }) return@edit
         
         val updatedPlaylist = playlist.copy(
             songs = playlist.songs + song
@@ -113,18 +126,18 @@ class PlaylistRepository(private val context: Context) {
      *
      * @return how many songs were actually added.
      */
-    suspend fun addSongsToPlaylist(playlistId: String, songs: List<Song>): Int = withContext(Dispatchers.IO) {
-        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@withContext 0
+    suspend fun addSongsToPlaylist(playlistId: String, songs: List<Song>): Int = edit {
+        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@edit 0
         val seen = playlist.songs.mapTo(HashSet()) { it.id }
         val toAdd = songs.filter { seen.add(it.id) }
-        if (toAdd.isEmpty()) return@withContext 0
+        if (toAdd.isEmpty()) return@edit 0
         savePlaylist(playlist.copy(songs = playlist.songs + toAdd))
         toAdd.size
     }
 
-    suspend fun removeSongFromPlaylist(playlistId: String, songId: String) = withContext(Dispatchers.IO) {
+    suspend fun removeSongFromPlaylist(playlistId: String, songId: String) = edit {
         val currentList = _userPlaylists.value
-        val playlist = currentList.find { it.id == playlistId } ?: return@withContext
+        val playlist = currentList.find { it.id == playlistId } ?: return@edit
         
         val updatedPlaylist = playlist.copy(
             songs = playlist.songs.filter { it.id != songId }
@@ -136,10 +149,10 @@ class PlaylistRepository(private val context: Context) {
         playlistId: String,
         fromIndex: Int,
         toIndex: Int
-    ) = withContext(Dispatchers.IO) {
-        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@withContext
-        if (fromIndex == toIndex) return@withContext
-        if (fromIndex !in playlist.songs.indices || toIndex !in playlist.songs.indices) return@withContext
+    ) = edit {
+        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@edit
+        if (fromIndex == toIndex) return@edit
+        if (fromIndex !in playlist.songs.indices || toIndex !in playlist.songs.indices) return@edit
 
         val reorderedSongs = playlist.songs.toMutableList().apply {
             val movedSong = removeAt(fromIndex)
@@ -152,21 +165,21 @@ class PlaylistRepository(private val context: Context) {
     suspend fun replacePlaylistSongs(
         playlistId: String,
         songs: List<Song>
-    ) = withContext(Dispatchers.IO) {
-        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@withContext
+    ) = edit {
+        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@edit
         savePlaylist(playlist.copy(songs = songs))
     }
     
     /** Fills in lengths by song id, re-reading the playlist so a concurrent edit survives. */
-    suspend fun updateSongDurations(playlistId: String, durations: Map<String, Long>) = withContext(Dispatchers.IO) {
-        if (durations.isEmpty()) return@withContext
-        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@withContext
+    suspend fun updateSongDurations(playlistId: String, durations: Map<String, Long>) = edit {
+        if (durations.isEmpty()) return@edit
+        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@edit
         savePlaylist(playlist.copy(songs = playlist.songs.map { song ->
             durations[song.id]?.takeIf { song.duration <= 0 }?.let { song.copy(duration = it) } ?: song
         }))
     }
 
-    suspend fun deletePlaylist(playlistId: String) = withContext(Dispatchers.IO) {
+    suspend fun deletePlaylist(playlistId: String) = edit {
         val file = File(playlistDir, "$playlistId.json")
         if (file.exists()) file.delete()
         
@@ -184,10 +197,10 @@ class PlaylistRepository(private val context: Context) {
         name: String,
         description: String?,
         coverSeeds: Pair<Int, Int>? = null
-    ) = withContext(Dispatchers.IO) {
-        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@withContext
+    ) = edit {
+        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@edit
         val trimmedName = name.trim()
-        if (trimmedName.isBlank()) return@withContext
+        if (trimmedName.isBlank()) return@edit
 
         // Only a generated cover follows the name. A cover the user chose is
         // theirs and survives every rename.
@@ -226,8 +239,8 @@ class PlaylistRepository(private val context: Context) {
      * @return true when the cover was replaced.
      */
     suspend fun setCustomCover(playlistId: String, source: android.net.Uri): Boolean =
-        withContext(Dispatchers.IO) {
-            val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@withContext false
+        edit {
+            val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@edit false
             val decoded = try {
                 context.contentResolver.openInputStream(source)?.use { input ->
                     val options = android.graphics.BitmapFactory.Options().apply {
@@ -243,7 +256,7 @@ class PlaylistRepository(private val context: Context) {
             } catch (e: Exception) {
                 KLog.w(TAG, "Could not read the chosen cover", e)
                 null
-            } ?: return@withContext false
+            } ?: return@edit false
 
             val square = cropToSquare(decoded, COVER_SIZE)
             val target = File(coversDir, "custom_${playlistId}_${System.currentTimeMillis()}.jpg")
@@ -256,7 +269,7 @@ class PlaylistRepository(private val context: Context) {
             } catch (e: Exception) {
                 KLog.e(TAG, "Could not write the cover", e)
                 target.delete()
-                return@withContext false
+                return@edit false
             } finally {
                 // Identity check, not equality: cropping an already-square
                 // image hands back the source bitmap itself, and recycling
@@ -279,8 +292,8 @@ class PlaylistRepository(private val context: Context) {
     suspend fun resetCoverToGenerated(
         playlistId: String,
         coverSeeds: Pair<Int, Int>? = null
-    ) = withContext(Dispatchers.IO) {
-        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@withContext
+    ) = edit {
+        val playlist = _userPlaylists.value.find { it.id == playlistId } ?: return@edit
         val previous = playlist.coverUri
         val regenerated = generateCoverArt(playlist.name, playlist.id, coverSeeds)
         savePlaylist(playlist.copy(coverUri = "file://$regenerated"))
@@ -346,8 +359,9 @@ class PlaylistRepository(private val context: Context) {
     private suspend fun savePlaylist(playlist: UserPlaylist) {
         val file = File(playlistDir, "${playlist.id}.json")
         val jsonString = json.encodeToString(playlist)
-        file.writeText(jsonString)
-        loadPlaylists() // Update cache
+        file.replaceText(jsonString)
+        _userPlaylists.value = (_userPlaylists.value.filterNot { it.id == playlist.id } + playlist)
+            .sortedByDescending { it.createdAt }
     }
     
     /**
@@ -539,6 +553,15 @@ class PlaylistRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "PlaylistRepository"
+
+        // Process-wide state (see class doc).
+        private val _userPlaylists = MutableStateFlow<List<UserPlaylist>>(emptyList())
+        private val edits = Mutex()
+        private val LOCK = Any()
+
+        /** The folder the list was read from, or null before the first read. */
+        @Volatile
+        private var loadedFrom: File? = null
 
         /** Edge of every stored cover, generated or chosen. */
         private const val COVER_SIZE = 1000
