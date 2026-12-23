@@ -694,7 +694,6 @@ fun ExpandablePlayer(
                             previousSong = previousItem?.song,
                             nextSong = nextItem?.song,
                             detailAlpha = { 1f - bubbleFraction() },
-                            durationMs = duration,
                             customization = miniCustomization,
                             onButtonClick = { button ->
                                 when (button) {
