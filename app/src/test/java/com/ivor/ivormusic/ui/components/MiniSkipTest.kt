@@ -60,4 +60,12 @@ class MiniSkipTest {
     fun `no travel is nothing`() {
         assertNull(MiniSkip.decide(0f, 5000f, 72f, 700f, hasNext = true, hasPrevious = true))
     }
+
+    @Test
+    fun `a cover standing alone is asked for less than the whole bar`() {
+        assertEquals(72f, MiniSkip.threshold(width = 250f, most = 72f), 0.001f)
+        assertTrue(MiniSkip.threshold(width = 52f, most = 72f) < 52f)
+        // Not measured yet: the bar's own distance, never none at all.
+        assertEquals(72f, MiniSkip.threshold(width = 0f, most = 72f), 0.001f)
+    }
 }

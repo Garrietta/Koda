@@ -121,7 +121,7 @@ private const val CARD_WIDTH = 0.73f
 private val TAKES_OUT_AFTER = 88.dp
 
 /** How long a card taken out can be put back from here. */
-private const val UNDO_MILLIS = 4_500L
+private const val UNDO_MILLIS = 6_000L
 
 /** The stage bound to the player. */
 @Composable
@@ -226,9 +226,12 @@ internal fun NextStage(
         NowLine(song, liked, ink, onOpenPlayer, onLike)
         // What was last taken out, for as long as it can be put back.
         var takenOut by remember { mutableStateOf<MusicQueueItem?>(null) }
+        // Longer for someone who has asked Android for more time to act.
+        val undoFor = androidx.compose.ui.platform.LocalAccessibilityManager.current
+            ?.calculateRecommendedTimeoutMillis(UNDO_MILLIS, containsText = true, containsControls = true) ?: UNDO_MILLIS
         LaunchedEffect(takenOut) {
             if (takenOut != null) {
-                delay(UNDO_MILLIS)
+                delay(undoFor)
                 takenOut = null
             }
         }
@@ -334,49 +337,27 @@ private fun LeadLine(words: String, action: String, ink: Color, onAction: () -> 
 /**
  * The coming songs, the next one in front. Tapping a card plays it; flicking
  * the front one to either side takes it out of the queue and the rest move up.
+ *
+ * The whole stack listens for the flick, not the front card alone: a thumb that
+ * comes down on the edge of a card behind it means the same thing, and would
+ * otherwise have swiped the page under the deck.
  */
 @Composable
 private fun Deck(next: List<MusicQueueItem>, height: Dp, onPlay: (MusicQueueItem) -> Unit, onTakeOut: (MusicQueueItem) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Refrain.Space.page).height(height)) {
-        val width = maxWidth * CARD_WIDTH
-        next.take(DECK.size).forEachIndexed { index, item ->
-            key(item.id) { DeckCard(item, index, width, height, { onPlay(item) }, { onTakeOut(item) }) }
-        }
-    }
-}
-
-@Composable
-private fun DeckCard(item: MusicQueueItem, index: Int, width: Dp, height: Dp, onPlay: () -> Unit, onTakeOut: () -> Unit) {
     val scope = rememberCoroutineScope()
     val haptics = rememberKodaHaptics()
-    val pull = remember { Animatable(0f) }
-    // New cards come in from behind the last one rather than appearing in place.
-    val place = remember { Animatable((index + 1).toFloat()) }
-    LaunchedEffect(index) { place.animateTo(index.toFloat(), Refrain.Motion.click()) }
+    val front = next.first()
+    // The front card's own, so the one that takes its place starts at rest.
+    val pull = remember(front.id) { Animatable(0f) }
     val takeOut by rememberUpdatedState(onTakeOut)
-    val label = stringResource(R.string.listen_play_song, item.song.title, item.song.artist)
-    val takeOutLabel = stringResource(R.string.refrain_take_out)
-    val front = index == 0
-    val press = remember { MutableInteractionSource() }
-    Box(
+    BoxWithConstraints(
         Modifier
-            .zIndex((DECK.size - index).toFloat())
-            .width(width)
+            .fillMaxWidth()
+            .padding(horizontal = Refrain.Space.page)
             .height(height)
-            .graphicsLayer {
-                val at = deckPlace(place.value)
-                transformOrigin = TransformOrigin(0f, 0.5f)
-                translationX = at.x * size.width + pull.value
-                rotationZ = pull.value / size.width * 14f
-                scaleX = at.scale
-                scaleY = at.scale
-                alpha = at.alpha * (1f - (abs(pull.value) / (size.width * 1.4f)).coerceIn(0f, 1f))
-                shape = Refrain.Shape.card
-                clip = true
-            }
-            .pointerInput(front) {
-                if (!front) return@pointerInput
+            .pointerInput(front.id) {
                 val far = TAKES_OUT_AFTER.toPx()
+                val away = size.width * CARD_WIDTH * 1.5f
                 var ticked = false
                 detectHorizontalDragGestures(
                     onDragStart = { ticked = false },
@@ -384,8 +365,9 @@ private fun DeckCard(item: MusicQueueItem, index: Int, width: Dp, height: Dp, on
                     onDragEnd = {
                         scope.launch {
                             if (abs(pull.value) >= far) {
-                                pull.animateTo(if (pull.value < 0f) -size.width * 1.5f else size.width * 1.5f, tween(160))
-                                takeOut()
+                                pull.animateTo(if (pull.value < 0f) -away else away, tween(160))
+                                // The card that was thrown, even if the song has moved on since.
+                                takeOut(front)
                             } else {
                                 pull.animateTo(0f, Refrain.Motion.click())
                             }
@@ -399,6 +381,39 @@ private fun DeckCard(item: MusicQueueItem, index: Int, width: Dp, height: Dp, on
                         ticked = past
                     },
                 )
+            },
+    ) {
+        val width = maxWidth * CARD_WIDTH
+        next.take(DECK.size).forEachIndexed { index, item ->
+            key(item.id) { DeckCard(item, index, width, height, { if (index == 0) pull.value else 0f }, { onPlay(item) }, { onTakeOut(item) }) }
+        }
+    }
+}
+
+@Composable
+private fun DeckCard(item: MusicQueueItem, index: Int, width: Dp, height: Dp, pull: () -> Float, onPlay: () -> Unit, onTakeOut: () -> Unit) {
+    // New cards come in from behind the last one rather than appearing in place.
+    val place = remember { Animatable((index + 1).toFloat()) }
+    LaunchedEffect(index) { place.animateTo(index.toFloat(), Refrain.Motion.click()) }
+    val label = stringResource(R.string.listen_play_song, item.song.title, item.song.artist)
+    val takeOutLabel = stringResource(R.string.refrain_take_out)
+    val front = index == 0
+    val press = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .zIndex((DECK.size - index).toFloat())
+            .width(width)
+            .height(height)
+            .graphicsLayer {
+                val at = deckPlace(place.value)
+                transformOrigin = TransformOrigin(0f, 0.5f)
+                translationX = at.x * size.width + pull()
+                rotationZ = pull() / size.width * 14f
+                scaleX = at.scale
+                scaleY = at.scale
+                alpha = at.alpha * (1f - (abs(pull()) / (size.width * 1.4f)).coerceIn(0f, 1f))
+                shape = Refrain.Shape.card
+                clip = true
             }
             .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onPlay)
             .then(

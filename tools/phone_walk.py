@@ -240,6 +240,8 @@ def walk(shape):
     if not check(at is not None, f"{shape}: the dock names Search and DJ either side of the circle"):
         return
     print("    circle at", at)
+    # The app opens on the tab it was left on.
+    tap("Home", wait=3)
     check("Next" in words(), f"{shape}: Home opens on what plays next")
     before = is_playing()
     sh(f"input tap {at[0]} {at[1]}")
@@ -285,13 +287,29 @@ def walk(shape):
     tap("Home", wait=3)
     names = [w for w in words() if w.startswith("Play ") and " by " in w]
     if check(bool(names), f"{shape}: the deck is on Home ({names[:3]})"):
-        x, y = find(names[0])
-        swipe(x, y, x - 220 * dpi, y, 200)
-        time.sleep(2)
-        after = [w for w in words() if w.startswith("Play ") and " by " in w]
-        check(names[0] not in after, f"{shape}: a flick takes the next song out")
-        check(tap("Undo", wait=2) and names[0] in words(), f"{shape}: Undo puts it back")
-    check(APP in sh("dumpsys activity activities | grep -m1 ResumedActivity"), f"{shape}: still running")
+        # The front card is the leftmost; the ones behind it are listed first.
+        cards = sorted((b, w) for w, _, b in nodes() if w in names)
+        (left, top, right, bottom), front = cards[0]
+        y = (top + bottom) // 2
+        # Once on the front card, and once with the thumb on the card at the back.
+        for where, x in (("on it", (left + right) // 2), ("on the one at the back", cards[-1][0][2] - 12)):
+            swipe(x, y, x - 200 * dpi, y, 200)
+            time.sleep(1)
+            # One look for both: Undo is only there for a few seconds.
+            seen = nodes()
+            shown = [w for w, _, _ in seen if w]
+            if not check("Next" not in shown and "Undo" in shown and front not in shown, f"{shape}: a flick {where} takes {front} out"):
+                print("   ", " / ".join(shown)[:500])
+                continue
+            box = next(b for w, _, b in seen if w == "Undo")
+            sh(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
+            time.sleep(3)
+            back = sorted((b, w) for w, _, b in nodes() if w.startswith("Play ") and " by " in w)
+            check(bool(back) and back[0][1] == front, f"{shape}: Undo puts it back in front")
+    front_app = sh("dumpsys activity activities | grep ResumedActivity").strip()
+    if not check(APP in front_app, f"{shape}: still running"):
+        print("   ", front_app[:400])
+        print(sh("logcat -d -t 200 | grep -E 'ActivityTaskManager|ActivityManager|lowmemory|Rondo'")[-1500:])
 
 
 def main():

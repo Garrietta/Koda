@@ -65,6 +65,16 @@ internal object MiniSkip {
     }
 
     /**
+     * How far a drag has to go to commit, in a window [width] px wide: [most],
+     * or most of the window where that is shorter. A cover standing alone is
+     * only 52dp across, and asking it for the full bar's distance meant
+     * pushing the song well out of its own circle before anything happened.
+     */
+    fun threshold(width: Float, most: Float): Float = if (width > 0f) minOf(most, width * NARROW_SHARE) else most
+
+    private const val NARROW_SHARE = 0.7f
+
+    /**
      * What a release commits to. Distance or a fling in the direction of the
      * drag, and only toward a neighbour that exists.
      */
@@ -104,7 +114,7 @@ internal object MiniSkip {
 class MiniSkipState internal constructor(
     private val scope: CoroutineScope,
     private val haptics: KodaHaptics,
-    private val thresholdPx: Float,
+    private val mostThresholdPx: Float,
     private val flingVelocityPx: Float,
     private val resistPx: Float,
 ) {
@@ -116,6 +126,7 @@ class MiniSkipState internal constructor(
     internal var previousKey: Any? = null
     private val hasNext get() = nextKey != null
     private val hasPrevious get() = previousKey != null
+    private val thresholdPx get() = MiniSkip.threshold(widthPx, mostThresholdPx)
     /** The item on show, kept current from composition. */
     internal var contentKey: Any? = null
     internal var onNext: () -> Unit = {}
@@ -220,7 +231,7 @@ fun rememberMiniSkipState(): MiniSkipState {
             MiniSkipState(
                 scope = scope,
                 haptics = haptics,
-                thresholdPx = MINI_SKIP_THRESHOLD.toPx(),
+                mostThresholdPx = MINI_SKIP_THRESHOLD.toPx(),
                 flingVelocityPx = MINI_SKIP_FLING.toPx(),
                 resistPx = MINI_SKIP_RESIST.toPx(),
             )
