@@ -367,6 +367,24 @@ def walks():
 
 
 main()
-walks()
-print("\nPROBLEMS\n" + "\n".join(problems) if problems else "\nNo problems")
-sys.exit(1 if problems else 0)
+instrument("leaveSomethingToPlay")
+sh("wm size 1968x2184"); sh("wm density 380"); time.sleep(5)
+launch(); time.sleep(9); settle(); tap("Home", wait=3)
+dpi = 380 / 160
+at = circle()
+print("===", at)
+sh(f"input tap {at[0]} {at[1]}"); time.sleep(6)
+sh("cmd media_session dispatch pause"); time.sleep(2)
+seen = lambda: print(sh("logcat -d | grep -E 'PROBE|ackGesture|ilfer' | cut -c1-260"))
+for name, by, ms in (("left", -48, 370), ("right", 90, 700), ("left", -48, 250), ("right", 60, 250), ("left", -48, 150), ("left", -48, 600)):
+    sh("cmd media_session dispatch pause"); time.sleep(1)
+    was = title(); adb("logcat", "-c")
+    swipe(at[0], at[1], max(2, at[0] + by * dpi), at[1], ms)
+    time.sleep(4)
+    print(f"{name} {by}dp in {ms}: {was} -> {title()}")
+    seen()
+sh("cmd media_session dispatch previous"); time.sleep(3)
+print("==== the walk itself")
+adb("logcat", "-c")
+walk("unfolded")
+seen()

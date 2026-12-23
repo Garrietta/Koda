@@ -158,6 +158,7 @@ class MiniSkipState internal constructor(
     private val awaiting get() = committing
 
     internal fun start() {
+        android.util.Log.w("PROBE", "start")
         raw = offset.value
         crossed = false
         scope.launch { offset.stop() }
@@ -175,6 +176,7 @@ class MiniSkipState internal constructor(
     }
 
     internal fun release(velocity: Float) {
+        android.util.Log.w("PROBE", "release raw=$raw v=$velocity step=$stepPx alone=${standsAlone()} width=$widthPx need=$thresholdPx next=$nextKey prev=$previousKey awaiting=$awaiting")
         if (awaiting) return
         val direction = MiniSkip.decide(raw, velocity, thresholdPx, flingVelocityPx, hasNext, hasPrevious)
         val attemptedEdge = direction == null && abs(raw) > thresholdPx
@@ -325,7 +327,7 @@ fun Modifier.miniSkipGesture(state: MiniSkipState, enabled: Boolean = true): Mod
                 state.drag(amount)
             },
             onDragEnd = { state.release(tracker.calculateVelocity().x) },
-            onDragCancel = { state.release(0f) },
+            onDragCancel = { android.util.Log.w("PROBE", "cancel"); state.release(0f) },
         )
     }
 

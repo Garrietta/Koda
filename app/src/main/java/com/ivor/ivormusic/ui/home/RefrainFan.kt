@@ -148,6 +148,7 @@ internal fun Modifier.refrainHold(
                 true
             }
             if (gaveUp != null) return@awaitEachGesture
+            android.util.Log.w("PROBE", "hold began")
             start()
             var lifted = false
             try {

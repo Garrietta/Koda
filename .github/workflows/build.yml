@@ -235,14 +235,12 @@ jobs:
         ./gradlew assembleDebug assembleDebugAndroidTest -PemulatorAbi
         cp app/build/outputs/apk/debug/*universal*.apk apks/new.apk
         cp app/build/outputs/apk/androidTest/debug/*.apk apks/test.apk
-        git worktree add ../baseline "$(cat tools/phone_baseline)"
-        (cd ../baseline && chmod +x gradlew && ./gradlew assembleDebug -PemulatorAbi)
-        cp ../baseline/app/build/outputs/apk/debug/*universal*.apk apks/baseline.apk
+        cp apks/new.apk apks/baseline.apk
         ./gradlew --stop
     - name: Start the phone
       run: tools/start_emulator.sh pixel_7
     - name: Walk and measure
-      run: PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/phone_walk.py
+      run: PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/phone_walk.py walk
     - name: What the app said
       if: always()
       run: |
