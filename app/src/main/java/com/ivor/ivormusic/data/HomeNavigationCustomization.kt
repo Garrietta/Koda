@@ -19,8 +19,9 @@ enum class StartTab(val id: String) {
  */
 enum class HomeLayout(val id: String) {
     /**
-     * The song playing is a circle in the middle of the bar on every page,
-     * and Home opens on what plays after it. See `ui/theme/RefrainTokens.kt`.
+     * Home opens on what plays after the song, and the song is in the bar on
+     * every page: as a circle in the middle of it or as a bar of its own, by
+     * [NowPlayingShape]. See `ui/theme/RefrainTokens.kt`.
      */
     REFRAIN("refrain"),
 
@@ -36,6 +37,22 @@ enum class HomeLayout(val id: String) {
 
     companion object {
         fun fromId(id: String?): HomeLayout = entries.firstOrNull { it.id == id } ?: REFRAIN
+    }
+}
+
+/**
+ * How the Refrain layout shows the song that is playing. The [id]s are stored
+ * and frozen.
+ */
+enum class NowPlayingShape(val id: String) {
+    /** Its cover, as a circle in the middle of the tabs. */
+    CIRCLE("circle"),
+
+    /** Its cover, name and buttons in a row above the tabs, in one pill with them. */
+    BAR("bar");
+
+    companion object {
+        fun fromId(id: String?): NowPlayingShape = entries.firstOrNull { it.id == id } ?: CIRCLE
     }
 }
 
@@ -92,6 +109,11 @@ data class HomeNavigationCustomization(
     val showBar: Boolean = true,
     /** Which music Home is drawn while the classic one is off. */
     val layout: HomeLayout = HomeLayout.REFRAIN,
+    /**
+     * The song's shape in the Refrain layout. Material's own bar has no middle
+     * for a circle to stand in, so with that one chosen it is always a bar.
+     */
+    val nowPlaying: NowPlayingShape = NowPlayingShape.CIRCLE,
 ) {
     /** The layouts whose Home opens on the song's block, with Search and the DJ as tabs of their own. */
     val leadsWithSong: Boolean get() = layout == HomeLayout.REFRAIN || layout == HomeLayout.LISTEN

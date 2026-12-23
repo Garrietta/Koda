@@ -51,6 +51,7 @@ import com.ivor.ivormusic.data.Song
 import com.ivor.ivormusic.ui.components.NavBarScrubState
 import com.ivor.ivormusic.ui.components.navBarScrub
 import com.ivor.ivormusic.ui.components.navBarScrubItem
+import com.ivor.ivormusic.ui.player.MINI_PLAYER_SIDE_MARGIN
 import com.ivor.ivormusic.ui.theme.Refrain
 import kotlinx.coroutines.delay
 
@@ -79,6 +80,36 @@ internal val REFRAIN_RAIL_RESERVE: Dp = REFRAIN_MARGIN + REFRAIN_RAIL + REFRAIN_
 /** The room left for the circle, and the page's color shown round it. */
 internal val REFRAIN_CIRCLE: Dp = 68.dp
 private val HALO = REFRAIN_CIRCLE + 8.dp
+
+/** From the page's edge to Home's block where it stands down the side of an unfolded page, and from its foot to the screen's inset. */
+internal val HERO_PANEL_MARGIN: Dp = 12.dp
+
+/** Between that block's edge and the song standing at its foot. */
+private val SEAT_GAP = 10.dp
+
+/** What the block leaves empty at its foot for the song, on top of its own padding there. */
+internal val HERO_SEAT_ROOM: Dp = SEAT_GAP + REFRAIN_CIRCLE + 8.dp - HERO_FOOT
+
+/** How wide Home's block is where it stands down the side of a page this wide. */
+internal fun heroPanelWidth(page: Dp): Dp = (page * 0.42f).coerceIn(300.dp, 420.dp)
+
+/** The room the collapsed player centres itself in, from the window's edges, and how far it stands above the screen's inset. */
+internal data class SongSeat(val start: Dp, val end: Dp, val bottom: Dp)
+
+/**
+ * Where the song stands as a bar beside a rail: at the foot of Home's block,
+ * which is its color, so it reads as the block's last row. It keeps the place
+ * on every other tab, where a bar that moved with the page would have to be
+ * looked for. Null on a page too narrow for the block to stand at its side.
+ */
+internal fun songSeat(window: Dp, pageStart: Dp, pageEnd: Dp): SongSeat? {
+    val page = window - pageStart - pageEnd
+    if (page < WIDE_HOME) return null
+    // The player keeps a margin of its own inside the room it is given.
+    val left = pageStart + HERO_PANEL_MARGIN + SEAT_GAP - MINI_PLAYER_SIDE_MARGIN
+    val right = pageStart + HERO_PANEL_MARGIN + heroPanelWidth(page) - SEAT_GAP + MINI_PLAYER_SIDE_MARGIN
+    return SongSeat(start = left, end = window - right, bottom = HERO_PANEL_MARGIN + SEAT_GAP)
+}
 
 /** From the bar to the line that names a song as it starts. */
 private val SAY_ABOVE = 16.dp

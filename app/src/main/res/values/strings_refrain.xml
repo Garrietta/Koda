@@ -2,7 +2,14 @@
 <resources>
     <!-- The Refrain Home: the song in the middle of the bar, and what comes next on the page. -->
     <string name="refrain_layout">Refrain</string>
-    <string name="refrain_layout_sub">The song sits in the middle of the bar. Home shows what plays next.</string>
+    <string name="refrain_layout_sub">Home opens on what plays next, and the song is in the bar on every page.</string>
+    <!-- Settings: how the song playing is shown. -->
+    <string name="refrain_now">Now playing</string>
+    <string name="refrain_now_circle">Circle</string>
+    <string name="refrain_now_bar">Bar</string>
+    <string name="refrain_now_circle_sub">The cover sits in the middle of the tabs. Tap to pause, pull up to open, push to skip, hold for more.</string>
+    <string name="refrain_now_bar_sub">The cover, the title and the buttons sit above the tabs, in one bar with them.</string>
+    <string name="refrain_now_standard">With the standard navigation bar, the song is always a bar above it.</string>
     <string name="refrain_start">Start playing</string>
     <string name="refrain_title_artist">%1$s, %2$s</string>
     <string name="refrain_next">Next</string>

@@ -390,6 +390,13 @@ internal fun buildSettingsSearchIndex(
         )
     ) { onOpenPage(SettingsPage.HOME_NAVIGATION) }
     entry(
+        "now_playing_shape", stringResource(R.string.refrain_now), stringResource(R.string.listen_layout), Icons.Rounded.PlayCircle,
+        listOf(
+            "now playing bar", "player bar", "bottom bar", "circle", "bar", "dock", "bubble", "refrain",
+            "mini player", "song title", "layout"
+        )
+    ) { onOpenPage(SettingsPage.HOME_NAVIGATION) }
+    entry(
         "non_expressive_navigation_bar",
         stringResource(R.string.sp_non_expressive_nav),
         stringResource(R.string.settings_appearance),

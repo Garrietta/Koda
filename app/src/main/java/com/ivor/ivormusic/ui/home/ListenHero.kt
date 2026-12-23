@@ -115,6 +115,9 @@ private val AFTER_WIDTH = 36.dp
 private val CARD_GAP = 8.dp
 private val CONTROL_HEIGHT = 56.dp
 
+/** Under the last thing in Home's block. */
+internal val HERO_FOOT = 18.dp
+
 /** A swipe this far across the covers moves to the next or previous song. */
 private val SWIPE_DISTANCE = 56.dp
 
@@ -535,7 +538,7 @@ internal fun HeroBlock(
             .background(ground)
             // Inside the block's color: the contents fade into it as it closes.
             .graphicsLayer { alpha = collapse?.contents ?: 1f }
-            .padding(top = topInset, bottom = 18.dp),
+            .padding(top = topInset, bottom = HERO_FOOT),
     ) {
         MaterialTheme(colorScheme = scheme.onBlock(ground, ink)) { content(ground, ink) }
     }

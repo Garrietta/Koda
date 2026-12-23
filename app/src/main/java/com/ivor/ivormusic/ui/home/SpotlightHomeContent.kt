@@ -735,14 +735,14 @@ fun SpotlightHomeContent(
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
                             .padding(
-                                start = contentPadding.calculateStartPadding(layoutDirection) + 12.dp,
+                                start = contentPadding.calculateStartPadding(layoutDirection) + HERO_PANEL_MARGIN,
                                 end = contentPadding.calculateEndPadding(layoutDirection),
                             ),
                     ) {
                         listenHero(
                             0.dp, true, {},
                             Modifier
-                                .width((this@BoxWithConstraints.maxWidth * 0.42f).coerceIn(300.dp, 420.dp))
+                                .width(heroPanelWidth(this@BoxWithConstraints.maxWidth))
                                 .fillMaxHeight()
                                 .padding(top = contentPadding.calculateTopPadding() + 12.dp, bottom = wideStepsBottom),
                             null,

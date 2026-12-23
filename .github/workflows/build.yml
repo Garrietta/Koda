@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "build makes the APKs; checks compiles, runs the unit tests and draws the screenshot tests; car opens every Android Auto menu on an emulated car; phone walks the app on an emulated phone and measures it beside BASELINE. Only build publishes anything"
+        description: "build makes the APKs; checks compiles, runs the unit tests and draws the screenshot tests; car opens every Android Auto menu on an emulated car; phone walks the app on an emulated phone and measures it beside BASELINE; walk is phone without the measuring. Only build publishes anything"
         type: choice
-        options: [ build, checks, car, phone ]
+        options: [ build, checks, car, phone, walk ]
         default: build
 
 # Least privilege by default: no job gets a token unless it asks for one below.
@@ -206,12 +206,12 @@ jobs:
         if-no-files-found: ignore
 
   # By hand only (mode: phone): the app on an emulated phone, beside the version
-  # in tools/phone_baseline. Both are debug builds compiled ahead of time, on
+  # in tools/phone_baseline. Mode walk leaves that version and the numbers out. Both are debug builds compiled ahead of time, on
   # one machine in one run, so the numbers compare the two and nothing else.
   phone:
     name: Walk the phone
     needs: authorize
-    if: needs.authorize.outputs.allowed == 'true' && inputs.mode == 'phone'
+    if: needs.authorize.outputs.allowed == 'true' && (inputs.mode == 'phone' || inputs.mode == 'walk')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -219,6 +219,7 @@ jobs:
     env:
       IMAGE: system-images;android-35;google_apis;x86_64
       ANDROID_AVD_HOME: /home/runner/.android/avd
+      MODE: ${{ inputs.mode }}
     steps:
     - uses: actions/checkout@v7
       with:
@@ -235,14 +236,16 @@ jobs:
         ./gradlew assembleDebug assembleDebugAndroidTest -PemulatorAbi
         cp app/build/outputs/apk/debug/*universal*.apk apks/new.apk
         cp app/build/outputs/apk/androidTest/debug/*.apk apks/test.apk
-        git worktree add ../baseline "$(cat tools/phone_baseline)"
-        (cd ../baseline && chmod +x gradlew && ./gradlew assembleDebug -PemulatorAbi)
-        cp ../baseline/app/build/outputs/apk/debug/*universal*.apk apks/baseline.apk
+        if [ "$MODE" = phone ]; then
+          git worktree add ../baseline "$(cat tools/phone_baseline)"
+          (cd ../baseline && chmod +x gradlew && ./gradlew assembleDebug -PemulatorAbi)
+          cp ../baseline/app/build/outputs/apk/debug/*universal*.apk apks/baseline.apk
+        fi
         ./gradlew --stop
     - name: Start the phone
       run: tools/start_emulator.sh pixel_7
     - name: Walk and measure
-      run: PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/phone_walk.py
+      run: PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/phone_walk.py "$MODE"
     - name: What the app said
       if: always()
       run: |
@@ -251,7 +254,7 @@ jobs:
   build-debug:
     name: Build Debug APK
     needs: authorize
-    if: needs.authorize.outputs.allowed == 'true' && inputs.mode != 'checks' && inputs.mode != 'car' && inputs.mode != 'phone'
+    if: needs.authorize.outputs.allowed == 'true' && inputs.mode != 'checks' && inputs.mode != 'car' && inputs.mode != 'phone' && inputs.mode != 'walk'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -304,7 +307,7 @@ jobs:
     needs: authorize
     # Fork PRs never receive the signing secrets, so a release build there would
     # fail on the keystore decode. Debug still runs for them.
-    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true' && inputs.mode != 'checks' && inputs.mode != 'car' && inputs.mode != 'phone'
+    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true' && inputs.mode != 'checks' && inputs.mode != 'car' && inputs.mode != 'phone' && inputs.mode != 'walk'
     runs-on: ubuntu-latest
     permissions:
       actions: read

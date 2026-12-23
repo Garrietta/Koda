@@ -85,6 +85,9 @@ enum class PlayerAsk { QUEUE, OPTIONS }
 /** The collapsed pill as a bubble: its 52dp artwork slot and the 8dp round it. */
 private val MINI_BUBBLE_SIZE = com.ivor.ivormusic.ui.home.REFRAIN_CIRCLE
 
+/** Between the collapsed pill and either side of the room it is given. */
+internal val MINI_PLAYER_SIDE_MARGIN = 16.dp
+
 /** The share of the expansion over which a bubble widens back into the pill. */
 private const val MINI_BUBBLE_RELEASE = 0.2f
 
@@ -322,7 +325,7 @@ fun ExpandablePlayer(
     // Derive all properties from the single progress value
     // The bubble's own size, so closing into it only ever changes the width.
     val collapsedHeight = MINI_BUBBLE_SIZE
-    val collapsedWidthPadding = 16.dp
+    val collapsedWidthPadding = MINI_PLAYER_SIDE_MARGIN
     // The pill's resting width and where it starts, inside the page area. A
     // cap only ever narrows it, and the leftover is split either side so the
     // pill centres over the page rather than hugging the rail.

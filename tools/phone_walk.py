@@ -3,7 +3,8 @@
 Run by the build's phone mode, with apks/new.apk, apks/baseline.apk and
 apks/test.apk built and an emulator running. The two versions take turns on the
 same data, so what is compared is the code. Exits with 1 if the walk found
-anything wrong; the numbers never fail a run.
+anything wrong; the numbers never fail a run. With "walk" as its argument it
+leaves the measuring out and needs no baseline.
 """
 import re
 import statistics
@@ -16,6 +17,8 @@ APP = "com.garrietta.rondo.debug"
 MAIN = f"{APP}/com.ivor.ivormusic.MainActivityDefault"
 TEST = "com.ivor.ivormusic.service.CarWalkTest"
 problems = []
+# A Fold's outer screen as its owner has it set, from a screenshot, and the inner one.
+FOLDED, UNFOLDED = ("1248x1972", 421), ("1968x2184", 380)
 
 
 def adb(*args, timeout=180):
@@ -236,6 +239,135 @@ def title():
     return playing()[1].split(",")[0]
 
 
+def screen(shape):
+    sh(f"wm size {shape[0]}")
+    sh(f"wm density {shape[1]}")
+    time.sleep(5)
+
+
+def scale():
+    return int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+
+
+def middle(box):
+    return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+
+
+def bar():
+    """The song's row where it is a bar: a play button with the song's name to
+    its left. A song still loading has no play button, so it is given a while."""
+    reach_y = 36 * scale()
+    for _ in range(4):
+        name, seen = title(), nodes()
+        for word, _, play in sorted((n for n in seen if n[0] in ("Play", "Pause")), key=lambda n: -n[2][3]):
+            level = lambda box: abs(middle(box)[1] - middle(play)[1]) < reach_y
+            names = [b for w, _, b in seen if w == name and b[2] <= play[0] + 4 and level(b)]
+            if names:
+                after = [b for w, _, b in seen if w == "Next" and b[0] >= play[2] - 4 and level(b)]
+                return {"name": names[0], "play": play, "next": after[0] if after else None, "paused": word == "Play", "seen": seen}
+        time.sleep(3)
+    return None
+
+
+def reach(text):
+    """Scrolls down to it."""
+    for _ in range(9):
+        at = find(text)
+        w, h = size()
+        if at and at[1] < h * .9:
+            return at
+        swipe(w / 2, h * .7, w / 2, h * .42, 500)
+        time.sleep(2)
+    return None
+
+
+def choose(shape):
+    """Circle or Bar in Settings, found the way a person finds it."""
+    tap("Home", wait=3)
+    way = [tap("Settings", wait=4)]
+    for place in ("Customization", "Home and navigation"):
+        way.append(bool(reach(place)) and tap(place, wait=3))
+    way.append(bool(reach(shape)) and tap(shape, wait=2))
+    if not check(all(way), f"{shape} can be chosen in Settings {way}"):
+        print("   ", " / ".join(words())[:600])
+    for _ in range(6):
+        if circle() is not None:
+            break
+        sh("input keyevent 4")
+        time.sleep(2)
+
+
+def walk_bar(shape):
+    """The Refrain layout with the song as a bar."""
+    print(f"\n=== the bar, {shape}, {size()}")
+    sh("cmd media_session dispatch pause")
+    launch()
+    time.sleep(9)
+    settle()
+    tap("Home", wait=3)
+    dpi, (width, height) = scale(), size()
+    at = bar()
+    print("   ", " / ".join(words())[:700])
+    if not check(at is not None, f"{shape}: the bar has the song's name and a play button"):
+        return
+    name = title()
+    tabs = {w: b for w, _, b in at["seen"] if w in ("Home", "Search", "DJ", "Library")}
+    print("    name", at["name"], "play", at["play"], "next", at["next"], "tabs", tabs)
+    top, foot = middle(at["play"])[1] - 34 * dpi, middle(at["play"])[1] + 34 * dpi
+    check(at["next"] is not None, f"{shape}: and a next button")
+    check(sum(w == name for w, _, _ in at["seen"]) == 1, f"{shape}: Home names the song once")
+    if shape == "folded":
+        check(len(tabs) == 4 and all(b[1] >= foot - 2 for b in tabs.values()), f"{shape}: it stands above the four tabs")
+    else:
+        page = min((b[0] for w, _, b in at["seen"] if w == "All"), default=0)
+        rail = max(b[2] for b in tabs.values())
+        check(rail <= at["name"][0] and at["next"][2] <= page, f"{shape}: it stands in Home's block, between the rail and the page")
+        under = [(w, b) for w, _, b in at["seen"] if w and rail <= b[0] and b[2] <= page and b[3] > top + 2 and b[1] < foot - 2 and
+                 not (b[1] >= top - 2 and b[3] <= foot + 2)]
+        check(not under, f"{shape}: nothing in the block runs under it {under[:3]}")
+        print("    the block:", [(w, b) for w, _, b in at["seen"] if w and rail <= b[0] and b[2] <= page][-14:])
+    press = lambda box, wait: (sh("input tap %d %d" % middle(box)), time.sleep(wait))
+    press(at["play"], 7)
+    check(is_playing(), f"{shape}: its button plays")
+    at = bar()
+    press(at["play"], 3)
+    check(not is_playing(), f"{shape}: and pauses")
+    press(at["next"], 6)
+    second = title()
+    check(second != name, f"{shape}: next is the next song ({name} to {second})")
+    at = bar()
+    if check(at is not None and at["name"], f"{shape}: which the bar then names"):
+        x, y = middle(at["name"])
+        swipe(x, y, x + 150 * dpi, y, 600)
+        time.sleep(5)
+        check(title() == name, f"{shape}: a swipe on it goes back ({title()})")
+    sh("cmd media_session dispatch pause")
+    time.sleep(2)
+    at = bar()
+    x, y = middle(at["name"])
+    sh(f"input tap {x} {y}")
+    time.sleep(4)
+    check(circle() is None and "Collapse" in words(), f"{shape}: a tap on the name opens the player")
+    sh("input keyevent 4")
+    time.sleep(3)
+    swipe(x, y, x, y - 260 * dpi, 300)
+    time.sleep(4)
+    check(circle() is None and "Collapse" in words(), f"{shape}: a pull up does too")
+    sh("input keyevent 4")
+    time.sleep(3)
+    for tab in ("Search", "DJ", "Library", "Home"):
+        tap(tab, wait=5)
+        now = bar()
+        same = now is not None and all(abs(p - q) < 6 for p, q in zip(now["play"], at["play"]))
+        check(same, f"{shape}: {tab} has it in the same place ({now and now['play']})")
+    if shape == "folded":
+        for _ in range(2):
+            swipe(width / 2, height * .6, width / 2, height * .25, 400)
+            time.sleep(2)
+        check(bar() is not None, f"{shape}: and Home still has it further down")
+        print("   ", " / ".join(words())[:300])
+
+
 def walk(shape):
     """The Refrain layout by touch, on the screen as it is."""
     print(f"\n=== walking, {shape}, {size()}")
@@ -244,7 +376,7 @@ def walk(shape):
     time.sleep(9)
     settle()
     print("   ", " / ".join(words())[:600])
-    dpi = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+    dpi = scale()
     at = circle()
     if not check(at is not None, f"{shape}: the dock names Search and DJ either side of the circle"):
         return
@@ -252,6 +384,7 @@ def walk(shape):
     # The app opens on the tab it was left on.
     tap("Home", wait=3)
     check("Next" in words(), f"{shape}: Home opens on what plays next")
+    check(bar() is None, f"{shape}: the song is a circle, not a bar")
     before = is_playing()
     sh(f"input tap {at[0]} {at[1]}")
     time.sleep(7)
@@ -336,12 +469,13 @@ def main():
     adb("wait-for-device")
     for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         sh(f"settings put global {setting} 1")
-    for apk in ("baseline", "test"):
+    measuring = "walk" not in sys.argv
+    for apk in ("baseline" if measuring else "new", "test"):
         print(adb("install", "-r", "-g", "-t", f"apks/{apk}.apk").strip(), apk)
     instrument("seed")
     instrument("leaveSomethingToPlay")
     results = {}
-    if "walk" not in sys.argv:
+    if measuring:
         for name in ("baseline", "new", "new", "baseline"):
             measure(name, results)
         print("\n%-40s %10s %10s" % ("median", "baseline", "new"))
@@ -355,10 +489,17 @@ def walks():
     print(adb("install", "-r", "-g", "-t", "apks/new.apk").strip(), "new")
     instrument("leaveSomethingToPlay")
     adb("logcat", "-c")
+    screen(FOLDED)
     walk("folded")
-    sh("wm size 1968x2184")
-    sh("wm density 380")
-    time.sleep(5)
+    choose("Bar")
+    walk_bar("folded")
+    screen(UNFOLDED)
+    walk_bar("unfolded")
+    screen(FOLDED)
+    launch()
+    time.sleep(9)
+    choose("Circle")
+    screen(UNFOLDED)
     walk("unfolded")
     sh("wm size reset")
     sh("wm density reset")

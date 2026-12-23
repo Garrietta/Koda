@@ -25,6 +25,8 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.ivor.ivormusic.data.DjSteer
 import com.ivor.ivormusic.data.HomeLayout
+import com.ivor.ivormusic.data.NowPlayingShape
+import com.ivor.ivormusic.ui.player.MINI_PLAYER_SIDE_MARGIN
 import com.ivor.ivormusic.data.MusicQueueItem
 import com.ivor.ivormusic.data.NavTabLabels
 import com.ivor.ivormusic.data.Song
@@ -167,14 +169,14 @@ class RefrainTest {
     private var next by mutableStateOf(listOf("a", "b", "c", "d", "e").map(::row))
     private var playing by mutableStateOf<Song?>(null)
 
-    private fun stage() = compose.setContent {
+    private fun stage(named: Boolean = true) = compose.setContent {
         NextStage(
             song = playing, next = next, liked = false, steers = STEERS.filterNot { it.needsDj }, steering = null, failed = false,
             recent = song("last"), likedSongs = listOf(song("l1"), song("l2")),
             onPlay = { played = it.song.id }, onTakeOut = { out -> next = next.filterNot { it.id == out.id } }, onPutBack = { undone++ },
             onSteer = { steered = it }, onLike = {}, onPlayRecent = { played = it.id }, onShuffleLiked = { played = "shuffled" },
             onOpenPlayer = {}, onOpenQueue = { played = "queue" }, onOpenDj = { played = "dj" },
-            topInset = 24.dp, panel = false, topBar = {},
+            topInset = 24.dp, panel = false, topBar = {}, named = named,
         )
     }
 
@@ -222,6 +224,47 @@ class RefrainTest {
         stage()
         compose.onNodeWithText("Keep it going").performClick()
         assertEquals(DjSteer.MORE_LIKE_THIS, steered)
+    }
+
+    @Test fun `where the bar has the song's name, the page does not say it again`() {
+        playing = song("now")
+        stage(named = false)
+        compose.onNodeWithText("Song now").assertDoesNotExist()
+        compose.onNodeWithText("Next").assertExists()
+        compose.onNodeWithText("5 songs").performClick()
+        assertEquals("queue", played)
+        // Everything else is the same block.
+        compose.onNodeWithContentDescription("Play Song a by Artist a").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Song a taken out").assertExists()
+    }
+
+    @Test fun `beside a rail the bar stands inside Home's block, and centred on it`() {
+        for (window in listOf(700.dp, 828.dp, 1280.dp)) for (rail in listOf(88.dp, 96.dp)) {
+            val page = window - rail
+            val seat = songSeat(window, pageStart = rail, pageEnd = 0.dp)!!
+            // What the collapsed player makes of the room it is given.
+            val left = seat.start + MINI_PLAYER_SIDE_MARGIN
+            val right = window - seat.end - MINI_PLAYER_SIDE_MARGIN
+            val block = rail + HERO_PANEL_MARGIN
+            val before = left - block
+            val after = block + heroPanelWidth(page) - right
+            assertTrue("inside on the left at $window", before > 0.dp)
+            assertEquals("as far from either side at $window", before.value, after.value, 0.01f)
+            assertEquals("and from the foot", before.value, (seat.bottom - HERO_PANEL_MARGIN).value, 0.01f)
+        }
+        assertNull("no block at the side to stand in", songSeat(620.dp, pageStart = 88.dp, pageEnd = 0.dp))
+    }
+
+    @Test fun `the queue in the block ends above the song standing in it`() {
+        // From the block's foot: what is kept clear, against the top of the bar.
+        assertTrue(HERO_SEAT_ROOM + HERO_FOOT > songSeat(828.dp, 88.dp, 0.dp)!!.bottom - HERO_PANEL_MARGIN + REFRAIN_CIRCLE)
+    }
+
+    @Test fun `the song is a circle until a bar is asked for`() {
+        assertEquals(NowPlayingShape.CIRCLE, NowPlayingShape.fromId(null))
+        assertEquals(NowPlayingShape.CIRCLE, NowPlayingShape.fromId("something newer"))
+        assertEquals(NowPlayingShape.BAR, NowPlayingShape.fromId("bar"))
     }
 
     @Test fun `nothing playing is three ways to start`() {

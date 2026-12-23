@@ -921,14 +921,16 @@ fun HomeScreen(
     // tile leads everywhere the bar did and Back returns Home. With it off
     // there is no rail either, and the page has the whole width.
     val barShown = homeNavigation.showBar || videoMode || !spotlightHome || listenLayout
-    // The pill that holds tabs and player both; from a rail's width up the
-    // rail has the tabs, and the player floats on its own as it always has.
-    val playerNav = listenLayout && !refrainLayout && !useRail && !nonExpressiveNavigationBar
     // The Refrain dock, lying along the bottom or standing beside a page wide
     // enough for a rail. Material's own bar has no middle to stand in, so with
     // that chosen the player is the ordinary pill.
-    val dock = refrainLayout && !nonExpressiveNavigationBar
+    val dock = refrainLayout && !nonExpressiveNavigationBar &&
+        homeNavigation.nowPlaying == com.ivor.ivormusic.data.NowPlayingShape.CIRCLE
     val standingDock = dock && useRail
+    // The pill that holds tabs and player both: Listen now's, and Refrain's
+    // with the song asked for as a bar. From a rail's width up the rail has
+    // the tabs, and the player floats on its own as it always has.
+    val playerNav = listenLayout && !dock && !useRail && !nonExpressiveNavigationBar
     val contentStartInset = safeStartInset + when {
         !useRail || !barShown -> 0.dp
         nonExpressiveNavigationBar -> HOME_STANDARD_RAIL_RESERVE
@@ -936,6 +938,13 @@ fun HomeScreen(
         else -> HOME_FLOATING_RAIL_RESERVE
     }
     val contentEndInset = safeEndInset
+    // Refrain's Home has no player on the page, so beside a rail the song
+    // stands at the foot of Home's block, and in the same place elsewhere.
+    val seat = if (refrainLayout && !dock && useRail) {
+        songSeat(com.ivor.ivormusic.ui.theme.windowDpSize().width, contentStartInset, contentEndInset)
+    } else {
+        null
+    }
     // The standard non-expressive NavigationBar is 80dp tall. The expressive
     // toolbar occupies 84dp including its bottom breathing room. Keep the same
     // clearance above either variant so overlaid controls do not jump or
@@ -959,6 +968,7 @@ fun HomeScreen(
         else com.ivor.ivormusic.ui.theme.windowDpSize().width / 2
     val miniPlayerCollapsedSpacing = when {
         dock -> circleCenterY - REFRAIN_CIRCLE / 2
+        seat != null -> seat.bottom
         useRail -> 12.dp
         // No bar: the pill takes the bar's place, its middle on the line
         // the bar's middle was on, rather than floating above a gap.
@@ -1030,8 +1040,9 @@ fun HomeScreen(
     val steppingHome = homeSteps.stepping && !homePages.anyOpen && selectedTab == TAB_HOME && !videoMode
     val steppingHomeNow by rememberUpdatedState(steppingHome)
     // On the unfolded Home the Now playing panel takes the bar's place, so
-    // the bar is hidden there until a page opens over Home.
-    val panelHome = !dock && homeSteps.panelShowing && !homePages.anyOpen && selectedTab == TAB_HOME && !videoMode
+    // the bar is hidden there until a page opens over Home. Refrain's panel
+    // is what comes next and has nothing to play or pause with.
+    val panelHome = !refrainLayout && homeSteps.panelShowing && !homePages.anyOpen && selectedTab == TAB_HOME && !videoMode
     val panelHomeNow by rememberUpdatedState(panelHome)
     // At the top of the Listen now Home the playing song is on the page, so
     // the pill is tabs alone; the player comes into it as that block scrolls
@@ -1046,7 +1057,7 @@ fun HomeScreen(
             else visible.any { it.key == LISTEN_HERO_KEY && it.offset + it.size > gone }
         }
     }
-    val heroHasPlayer = playerNav && selectedTab == TAB_HOME && homeSteps.heroLanding &&
+    val heroHasPlayer = playerNav && !refrainLayout && selectedTab == TAB_HOME && homeSteps.heroLanding &&
         !homePages.anyOpen && heroInView
     val playerInNav = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (currentSong != null && !heroHasPlayer) 1f else 0f,
@@ -1574,6 +1585,9 @@ fun HomeScreen(
                                                         topBar = topBar,
                                                         modifier = heroModifier,
                                                         collapse = collapse,
+                                                        // The circle has no room for a name; every other bar has it.
+                                                        named = dock,
+                                                        foot = if (panel && seat != null && musicPillVisible) HERO_SEAT_ROOM else 0.dp,
                                                     ) else ListenHeroFor(
                                                         viewModel = playerViewModel,
                                                         recent = recentlyPlayed,
@@ -2634,8 +2648,8 @@ fun HomeScreen(
                 }
             },
             // The circle stands beside the page rather than over it.
-            collapsedStartInset = if (standingDock) 0.dp else contentStartInset,
-            collapsedEndInset = contentEndInset,
+            collapsedStartInset = if (standingDock) 0.dp else seat?.start ?: contentStartInset,
+            collapsedEndInset = seat?.end ?: contentEndInset,
             collapsedMaxWidth = if (standingDock) androidx.compose.ui.unit.Dp.Unspecified else if (useRail) MINI_PLAYER_MAX_WIDE_WIDTH else androidx.compose.ui.unit.Dp.Unspecified,
             onWatchAsVideo = onWatchAsVideo,
             onArtistClick = { artistName ->

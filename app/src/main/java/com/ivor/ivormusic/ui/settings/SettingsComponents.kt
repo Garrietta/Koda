@@ -397,6 +397,35 @@ internal fun settingsChoiceButtonColors(
     checkedContentColor = MaterialTheme.colorScheme.onPrimary
 )
 
+/** What a choice is about, over the control that makes it. */
+@Composable
+internal fun SettingsChoiceHeader(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        SettingsRowIcon(icon = icon, tint = tint)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
 /**
  * A setting with a handful of answers, all on show: icon, title and subtitle
  * over one row of connected buttons. For two to four short labels; a longer
@@ -415,24 +444,7 @@ internal fun SettingsChoiceRow(
 ) {
     val haptics = com.ivor.ivormusic.util.rememberKodaHaptics()
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsRowIcon(icon = icon, tint = tint)
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
-            }
-        }
+        SettingsChoiceHeader(icon, title, subtitle, tint = tint)
         Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),

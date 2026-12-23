@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ivor.ivormusic.R
+import com.ivor.ivormusic.data.HomeLayout
 import com.ivor.ivormusic.data.MiniCoverMotion
 import com.ivor.ivormusic.data.MiniCoverTap
 import com.ivor.ivormusic.data.MiniLongPress
@@ -91,6 +92,9 @@ internal fun MiniPlayerSettingsPage(onBack: () -> Unit) {
     val customization by prefs.miniPlayerCustomization.collectAsState()
     val progress by prefs.miniPlayerProgress.collectAsState()
     val update: (MiniPlayerCustomization) -> Unit = { prefs.setMiniPlayerCustomization(it) }
+    val navigation by prefs.homeNavigation.collectAsState()
+    val spotlightHome by prefs.spotlightHome.collectAsState()
+    val standardBar by prefs.nonExpressiveNavigationBar.collectAsState()
 
     SettingsDetailScaffold(
         title = stringResource(R.string.sp_mini_player),
@@ -99,6 +103,20 @@ internal fun MiniPlayerSettingsPage(onBack: () -> Unit) {
         // the real one is on Home, behind this screen.
         header = { MiniPlayerPreview(customization, progress) }
     ) {
+        // The layout whose bar can hold the song as a circle, which has no
+        // room for most of what follows.
+        if (spotlightHome && navigation.layout == HomeLayout.REFRAIN) {
+            item {
+                SettingsSection(title = stringResource(R.string.refrain_layout)) {
+                    SettingsCard {
+                        NowPlayingShapeChoice(navigation.nowPlaying, standardBar) {
+                            prefs.setHomeNavigation(navigation.copy(nowPlaying = it))
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsSection(title = stringResource(R.string.sp_mini_buttons)) {
                 SettingsCard {

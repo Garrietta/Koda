@@ -451,7 +451,8 @@ class ThemePreferences private constructor(context: Context) {
             KEY_VIDEO_FEED_POSTS, KEY_VIDEO_FEED_LIVE, KEY_VIDEO_FEED_HIDE_WATCHED_HOME ->
                 _videoFeed.value = readVideoFeed()
             KEY_START_TAB, KEY_START_MODE, KEY_NAV_TAB_LABELS, KEY_NAV_BAR_HIDES_ON_SCROLL,
-            KEY_HOME_GREETING, KEY_HOME_ALWAYS_DOWNLOADS, KEY_NAV_BAR_SHOWN, KEY_HOME_LAYOUT ->
+            KEY_HOME_GREETING, KEY_HOME_ALWAYS_DOWNLOADS, KEY_NAV_BAR_SHOWN, KEY_HOME_LAYOUT,
+            KEY_NOW_PLAYING_SHAPE ->
                 _homeNavigation.value = readHomeNavigation()
             KEY_VIDEO_MODE -> _videoMode.value = getVideoModePreference()
             KEY_HOME_MODE_TOGGLE_ENABLED -> _homeModeToggleEnabled.value = getHomeModeToggleEnabledPreference()
@@ -607,6 +608,7 @@ class ThemePreferences private constructor(context: Context) {
         private const val KEY_LAST_SONG_COLOR = "last_song_color"
         private const val KEY_SONG_COLORS_ADOPTED = "song_colors_adopted"
         private const val KEY_HOME_LAYOUT = "home_layout"
+        private const val KEY_NOW_PLAYING_SHAPE = "refrain_now_playing"
 
         /** The highest music tab id, the DJ's; see HomeScreen's TAB_ constants. */
         private const val LAST_MUSIC_TAB = 4
@@ -1627,6 +1629,7 @@ class ThemePreferences private constructor(context: Context) {
         alwaysShowDownloads = prefs.getBoolean(KEY_HOME_ALWAYS_DOWNLOADS, false),
         showBar = prefs.getBoolean(KEY_NAV_BAR_SHOWN, true),
         layout = HomeLayout.fromId(prefs.getString(KEY_HOME_LAYOUT, null)),
+        nowPlaying = NowPlayingShape.fromId(prefs.getString(KEY_NOW_PLAYING_SHAPE, null)),
     )
 
     fun setHomeNavigation(customization: HomeNavigationCustomization) {
@@ -1639,6 +1642,7 @@ class ThemePreferences private constructor(context: Context) {
             .putBoolean(KEY_HOME_ALWAYS_DOWNLOADS, customization.alwaysShowDownloads)
             .putBoolean(KEY_NAV_BAR_SHOWN, customization.showBar)
             .putString(KEY_HOME_LAYOUT, customization.layout.id)
+            .putString(KEY_NOW_PLAYING_SHAPE, customization.nowPlaying.id)
             .apply()
         _homeNavigation.value = customization
     }

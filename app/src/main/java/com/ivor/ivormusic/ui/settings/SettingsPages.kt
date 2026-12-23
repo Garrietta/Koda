@@ -1,5 +1,9 @@
 package com.ivor.ivormusic.ui.settings
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.ivor.ivormusic.R
 import kotlin.math.roundToInt
 
@@ -326,6 +330,12 @@ internal fun HomeNavigationSettingsPage(
                         }
                     )
 
+                    if (chosen == com.ivor.ivormusic.data.HomeLayout.REFRAIN) {
+                        NowPlayingShapeChoice(navigation.nowPlaying, standardBar = nonExpressiveNavigationBar) {
+                            navPrefs.setHomeNavigation(navigation.copy(nowPlaying = it))
+                        }
+                    }
+
                     SettingsDivider()
 
                     SettingsToggleRow(
@@ -513,13 +523,15 @@ internal fun GesturesSettingsPage(
  * above stays because a switch is what settings muscle memory reaches for.
  */
 @Composable
-private fun PreviewToggleCards(
+internal fun PreviewToggleCards(
     leftLabel: String,
     rightLabel: String,
     rightSelected: Boolean,
     onSelect: (Boolean) -> Unit,
     leftPreview: @Composable () -> Unit,
     rightPreview: @Composable () -> Unit,
+    /** Width over height of the drawings; a screen's own by default. */
+    aspect: Float = 0.78f,
 ) {
     val haptics = com.ivor.ivormusic.util.rememberKodaHaptics()
     Row(
@@ -533,6 +545,7 @@ private fun PreviewToggleCards(
             selected = !rightSelected,
             onClick = { if (rightSelected) { haptics.confirm(); onSelect(false) } },
             modifier = Modifier.weight(1f),
+            aspect = aspect,
             preview = leftPreview
         )
         PreviewOptionCard(
@@ -540,6 +553,7 @@ private fun PreviewToggleCards(
             selected = rightSelected,
             onClick = { if (!rightSelected) { haptics.confirm(); onSelect(true) } },
             modifier = Modifier.weight(1f),
+            aspect = aspect,
             preview = rightPreview
         )
     }
@@ -551,6 +565,7 @@ private fun PreviewOptionCard(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    aspect: Float,
     preview: @Composable () -> Unit,
 ) {
     val borderColor by animateColorAsState(
@@ -566,7 +581,11 @@ private fun PreviewOptionCard(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(2.dp, borderColor),
-        modifier = modifier
+        // Said as well as drawn: the border and the check mark are silent.
+        modifier = modifier.semantics {
+            this.selected = selected
+            role = Role.RadioButton
+        }
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
@@ -575,7 +594,7 @@ private fun PreviewOptionCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.78f)
+                    .aspectRatio(aspect)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             ) {
@@ -610,7 +629,7 @@ private fun PreviewOptionCard(
 
 /** A thin schematic text line for the preview cards. */
 @Composable
-private fun PreviewLine(widthFraction: Float, color: Color) {
+internal fun PreviewLine(widthFraction: Float, color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth(widthFraction)
@@ -621,7 +640,7 @@ private fun PreviewLine(widthFraction: Float, color: Color) {
 }
 
 @Composable
-private fun NavPreviewContent() {
+internal fun NavPreviewContent() {
     Column(
         modifier = Modifier
             .fillMaxSize()

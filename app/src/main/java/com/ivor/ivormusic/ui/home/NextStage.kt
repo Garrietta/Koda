@@ -138,6 +138,8 @@ internal fun NextStageFor(
     topBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     collapse: HeroCollapse? = null,
+    named: Boolean = true,
+    foot: Dp = 0.dp,
 ) {
     val song by viewModel.currentSong.collectAsState()
     val queue by viewModel.currentQueue.collectAsState()
@@ -175,6 +177,8 @@ internal fun NextStageFor(
         topBar = topBar,
         modifier = modifier,
         collapse = collapse,
+        named = named,
+        foot = foot,
     )
 }
 
@@ -214,6 +218,10 @@ internal fun NextStage(
     topBar: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     collapse: HeroCollapse? = null,
+    /** Whether the song playing is named here. Not where the bar names it: one screen says it once, and what comes next leads. */
+    named: Boolean = true,
+    /** Kept clear under the queue of a [panel], for the song standing there. */
+    foot: Dp = 0.dp,
 ) {
     val height = com.ivor.ivormusic.ui.theme.windowDpSize().height
     HeroBlock(topInset, panel, modifier, collapse) { ground, ink ->
@@ -223,7 +231,7 @@ internal fun NextStage(
             Starters(ink, recent, likedSongs, onPlayRecent, onShuffleLiked, onOpenDj)
             return@HeroBlock
         }
-        NowLine(song, liked, ink, onOpenPlayer, onLike)
+        if (named) NowLine(song, liked, ink, onOpenPlayer, onLike)
         // What was last taken out, for as long as it can be put back.
         var takenOut by remember { mutableStateOf<MusicQueueItem?>(null) }
         // Longer for someone who has asked Android for more time to act.
@@ -235,14 +243,18 @@ internal fun NextStage(
                 takenOut = null
             }
         }
+        val trouble = failed && steering == null
         LeadLine(
             words = when {
-                failed && steering == null -> stringResource(R.string.listen_dj_error)
+                trouble -> stringResource(R.string.listen_dj_error)
                 takenOut != null -> stringResource(R.string.refrain_taken_out, takenOut?.song?.title.orEmpty())
                 else -> stringResource(R.string.refrain_next)
             },
             action = if (takenOut != null) stringResource(R.string.undo) else pluralStringResource(R.plurals.refrain_n_songs, next.size, next.size),
             ink = ink,
+            // The block's title where the song's name is not. A message takes
+            // the smaller size, which leaves a long name its room.
+            leads = !named && takenOut == null && !trouble,
             onAction = {
                 if (takenOut != null) {
                     takenOut = null
@@ -281,6 +293,7 @@ internal fun NextStage(
             LazyColumn(Modifier.weight(1f).padding(horizontal = Refrain.Space.medium).padding(top = 14.dp)) {
                 items(next.drop(DECK.size - 1), key = { it.id }) { item -> QueueRow(item.song, ink) { onPlay(item) } }
             }
+            Spacer(Modifier.height(foot))
         }
     }
 }
@@ -319,12 +332,12 @@ private fun NowLine(song: Song, liked: Boolean, ink: Color, onOpen: () -> Unit, 
 }
 
 @Composable
-private fun LeadLine(words: String, action: String, ink: Color, onAction: () -> Unit) {
+private fun LeadLine(words: String, action: String, ink: Color, leads: Boolean, onAction: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = Refrain.Space.page, end = Refrain.Space.small, top = Refrain.Space.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(words, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(words, style = if (leads) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Box(
             Modifier.clip(RoundedCornerShape(Refrain.Shape.pillRest)).clickable(role = Role.Button, onClick = onAction).height(44.dp).padding(horizontal = Refrain.Space.medium),
             contentAlignment = Alignment.Center,

@@ -83,6 +83,14 @@ class StorageTest {
         assertEquals(HomeLayout.LISTEN, ThemePreferences(context).homeNavigation.value.layout)
     }
 
+    @Test fun `the song's shape is kept, and changing the layout leaves it`() {
+        val prefs = ThemePreferences(context)
+        prefs.setHomeNavigation(prefs.homeNavigation.value.copy(nowPlaying = NowPlayingShape.BAR))
+        assertEquals("bar", context.getSharedPreferences("ivor_music_theme_prefs", Context.MODE_PRIVATE).getString("refrain_now_playing", null))
+        prefs.setHomeNavigation(prefs.homeNavigation.value.copy(layout = HomeLayout.TILES))
+        assertEquals(NowPlayingShape.BAR, prefs.homeNavigation.value.nowPlaying)
+    }
+
     @Test fun `tiles were always a choice and are left alone`() {
         context.getSharedPreferences("ivor_music_theme_prefs", Context.MODE_PRIVATE).edit().putString("home_layout", HomeLayout.TILES.id).commit()
         assertEquals(HomeLayout.TILES, ThemePreferences(context).homeNavigation.value.layout)
