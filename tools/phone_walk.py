@@ -261,7 +261,10 @@ def walk(shape):
     check(not is_playing(), f"{shape}: another pauses")
     first = title()
     # One slow swipe: separate events come far enough apart here to read as a hold.
-    swipe(at[0], at[1], max(6, at[0] - 90 * dpi), at[1], 700)
+    # Unfolded the edge of the screen cuts it short, so it takes less time as well,
+    # or the first third of a second would hardly move and read as a hold too.
+    to = max(6, at[0] - 90 * dpi)
+    swipe(at[0], at[1], to, at[1], int(700 * (at[0] - to) / (90 * dpi)))
     time.sleep(4)
     second = title()
     check(second != first, f"{shape}: a push to the side changes the song ({first} to {second})")
