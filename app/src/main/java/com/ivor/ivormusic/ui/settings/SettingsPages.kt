@@ -297,37 +297,32 @@ internal fun HomeNavigationSettingsPage(
         item {
             SettingsSection(title = stringResource(R.string.cz_section_home_layout)) {
                 SettingsCard {
-                    // Three music Homes, stored as two settings: the classic
-                    // one is Spotlight turned off, the other two are
-                    // Spotlight's layouts.
-                    val listen = spotlightHome && navigation.layout == com.ivor.ivormusic.data.HomeLayout.LISTEN
-                    val tiles = spotlightHome && !listen
+                    // Four music Homes, stored as two settings: the classic
+                    // one is Spotlight turned off, the others are Spotlight's
+                    // layouts, in the order they are declared.
+                    val layouts = com.ivor.ivormusic.data.HomeLayout.entries
+                    val chosen = navigation.layout.takeIf { spotlightHome }
                     SettingsChoiceRow(
                         icon = Icons.Rounded.Home,
                         title = stringResource(R.string.listen_layout),
                         subtitle = stringResource(
-                            when {
-                                listen -> R.string.listen_layout_listen_sub
-                                tiles -> R.string.listen_layout_tiles_sub
-                                else -> R.string.listen_layout_classic_sub
+                            when (chosen) {
+                                com.ivor.ivormusic.data.HomeLayout.REFRAIN -> R.string.refrain_layout_sub
+                                com.ivor.ivormusic.data.HomeLayout.LISTEN -> R.string.listen_layout_listen_sub
+                                com.ivor.ivormusic.data.HomeLayout.TILES -> R.string.listen_layout_tiles_sub
+                                null -> R.string.listen_layout_classic_sub
                             }
                         ),
                         labels = listOf(
+                            stringResource(R.string.refrain_layout),
                             stringResource(R.string.listen_layout_listen),
                             stringResource(R.string.listen_layout_tiles),
                             stringResource(R.string.sp_home_classic)
                         ),
-                        selectedIndex = if (listen) 0 else if (tiles) 1 else 2,
+                        selectedIndex = chosen?.let(layouts::indexOf) ?: layouts.size,
                         onSelect = { choice ->
-                            if (choice < 2) {
-                                navPrefs.setHomeNavigation(
-                                    navigation.copy(
-                                        layout = if (choice == 0) com.ivor.ivormusic.data.HomeLayout.LISTEN
-                                        else com.ivor.ivormusic.data.HomeLayout.TILES
-                                    )
-                                )
-                            }
-                            onSpotlightHomeToggle(choice < 2)
+                            layouts.getOrNull(choice)?.let { navPrefs.setHomeNavigation(navigation.copy(layout = it)) }
+                            onSpotlightHomeToggle(choice < layouts.size)
                         }
                     )
 
@@ -380,7 +375,7 @@ internal fun HomeNavigationSettingsPage(
                     // place the bar led to has a tile, and Back returns Home.
                     // The Listen now layout's bar holds its player, so it is
                     // always there and stays where it is.
-                    val fixedBar = spotlightHome && navigation.layout == com.ivor.ivormusic.data.HomeLayout.LISTEN
+                    val fixedBar = spotlightHome && navigation.leadsWithSong
                     SettingsToggleRow(
                         icon = Icons.Rounded.Dock,
                         title = stringResource(R.string.cz_bar_shown),

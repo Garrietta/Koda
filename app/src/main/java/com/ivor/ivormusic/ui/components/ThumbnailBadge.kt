@@ -14,6 +14,9 @@ import androidx.compose.ui.unit.dp
 import com.ivor.ivormusic.R
 import com.ivor.ivormusic.data.VideoItem
 
+/** What is written over a photograph under a scrim, in every theme: Material names no such role. */
+internal val ON_SCRIM = Color.White
+
 /**
  * The duration or LIVE label in the corner of a video thumbnail.
  *
@@ -52,7 +55,7 @@ fun ThumbnailBadge(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (live) FontWeight.Bold else FontWeight.Medium,
-            color = Color.White,
+            color = ON_SCRIM,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )

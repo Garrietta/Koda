@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Refrain Home: the song in the middle of the bar, and what comes next on the page. -->
+    <string name="refrain_layout">Refrain</string>
+    <string name="refrain_layout_sub">The song sits in the middle of the bar. Home shows what plays next.</string>
+    <string name="refrain_start">Start playing</string>
+    <string name="refrain_title_artist">%1$s, %2$s</string>
+    <string name="refrain_next">Next</string>
+    <plurals name="refrain_n_songs">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <string name="refrain_taken_out">%1$s taken out</string>
+    <string name="refrain_take_out">Take out of the queue</string>
+    <string name="refrain_nothing_next">Nothing after this.</string>
+    <string name="refrain_keep_going">Keep it going</string>
+    <string name="refrain_new">Something new</string>
+    <string name="refrain_choosing">Choosing\u2026</string>
+    <string name="refrain_pick">Pick one and go.</string>
+    <string name="refrain_carry_on">Carry on with %1$s</string>
+    <string name="refrain_start_dj">Your DJ</string>
+    <string name="refrain_start_dj_sub">Today\u2019s set, or ask for something</string>
+    <string name="refrain_shuffle_liked">Shuffle Liked Songs</string>
+    <!-- The menu that opens when the circle is held. -->
+    <string name="refrain_like">Like</string>
+    <string name="refrain_queue">What\u2019s next</string>
+    <string name="refrain_options">Options</string>
+    <string name="refrain_slide">Slide to one</string>
+</resources>

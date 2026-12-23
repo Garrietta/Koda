@@ -177,6 +177,14 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
     private val _djError = MutableStateFlow<String?>(null)
     val djError: StateFlow<String?> = _djError.asStateFlow()
 
+    /** Whether the AI DJ can be asked for anything, which takes the listener's own key. */
+    val hasDj: StateFlow<Boolean> = aiDjRepository.hasApiKey
+
+    /** What [steerNext] is looking for without the DJ, until it is in the queue. [djWork] is the DJ's own. */
+    private val _steering = MutableStateFlow<com.ivor.ivormusic.data.DjSteer?>(null)
+    val steering: StateFlow<com.ivor.ivormusic.data.DjSteer?> = _steering.asStateFlow()
+    private var steerJob: Job? = null
+
     private var djBuildJob: Job? = null
     private var djBuildEpoch = 0
 
@@ -1150,6 +1158,73 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
     fun steerDj(steer: com.ivor.ivormusic.data.DjSteer, recent: List<Song>, liked: List<Song>) =
         buildDjSet(DjWork(steer = steer), recent, liked)
 
+    /**
+     * Turns what comes after the song without touching the song: it plays on,
+     * and the rest of the queue is replaced under it.
+     *
+     * More like this is always the song's own radio, which answers in about a
+     * second and needs no key. The others are the DJ's when there is one;
+     * without it something new comes from the listener's taste, and pace is
+     * not something the app can judge, so those two do nothing.
+     */
+    fun steerNext(steer: com.ivor.ivormusic.data.DjSteer, recent: List<Song>, liked: List<Song>) {
+        val song = _currentSong.value ?: return
+        val radio = steer == com.ivor.ivormusic.data.DjSteer.MORE_LIKE_THIS
+        if (!radio && aiDjRepository.hasApiKey.value) {
+            buildDjSet(DjWork(steer = steer), recent, liked, keepSong = true)
+            return
+        }
+        if (!radio && steer != com.ivor.ivormusic.data.DjSteer.SURPRISE) return
+        steerJob?.cancel()
+        djBuildJob?.cancel()
+        _djError.value = null
+        _steering.value = steer
+        steerJob = viewModelScope.launch {
+            try {
+                val heard = _currentQueue.value.take(currentIndexInQueue() + 1).mapTo(HashSet()) { it.song.id }
+                var found = if (radio && song.source == com.ivor.ivormusic.data.SongSource.YOUTUBE) {
+                    youTubeRepository.getRelatedSongs(song.id)
+                } else {
+                    emptyList()
+                }
+                if (found.isEmpty()) {
+                    // Something new leaves out what was played lately as well.
+                    val known = if (radio) heard else heard + recent.map { it.id } + liked.map { it.id }
+                    found = recommendationEngine.getQueueContinuation(song.takeIf { radio }, known, limit = STEERED_SONGS)
+                }
+                val songs = notInterestedRepository.filterSongs(found.filter { it.id !in heard }).distinctBy { it.id }
+                // The listener moved on, or closed the player, while this was looked for.
+                if (_currentSong.value?.id != song.id || isPlayerCleared) return@launch
+                if (songs.isEmpty()) {
+                    _djError.value = "nothing found"
+                    return@launch
+                }
+                djSession = null
+                followWith(song, songs)
+                _isDjMixPlaying.value = false
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KLog.w("PlayerViewModel", "Steering the queue failed", e)
+                _djError.value = e.message ?: "failed"
+            } finally {
+                if (_steering.value == steer) _steering.value = null
+            }
+        }
+    }
+
+    /** [song] plays on and [next] comes after it. */
+    private fun followWith(song: Song, next: List<Song>) {
+        if (_shuffleModeEnabled.value) {
+            // Shuffled, the timeline is about to be put back in order, so the
+            // row to replace from is not known yet.
+            setShuffleEnabled(false)
+            playQueueAtPosition(listOf(song) + next, song, _progress.value)
+        } else {
+            replaceUpNext(next)
+        }
+    }
+
     /** A set for whatever the listener typed. */
     fun askDj(request: String, recent: List<Song>, liked: List<Song>) {
         val clean = com.ivor.ivormusic.data.cleanDjRequest(request) ?: return
@@ -1193,7 +1268,7 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
      * new session carries what this one learned: the songs already heard and
      * the artists skipped.
      */
-    private fun buildDjSet(work: DjWork, recent: List<Song>, liked: List<Song>) {
+    private fun buildDjSet(work: DjWork, recent: List<Song>, liked: List<Song>, keepSong: Boolean = false) {
         djBuildJob?.cancel()
         val mine = ++djBuildEpoch
         _djError.value = null
@@ -1246,16 +1321,7 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
                     skippedArtists += skipped
                 }
                 val current = _currentSong.value
-                when {
-                    !moreLikeThis || current == null || isPlayerCleared -> playDjMix(songs)
-                    // Shuffled, the timeline is about to be put back in order,
-                    // so the row to replace from is not known yet.
-                    _shuffleModeEnabled.value -> {
-                        setShuffleEnabled(false)
-                        playQueueAtPosition(listOf(current) + songs, current, _progress.value)
-                    }
-                    else -> replaceUpNext(songs)
-                }
+                if (!(moreLikeThis || keepSong) || current == null || isPlayerCleared) playDjMix(songs) else followWith(current, songs)
                 _isDjMixPlaying.value = true
                 djSession = session
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -2439,6 +2505,9 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
         private const val DJ_SESSION_SEGMENT_TRACKS = 20
         /** Tracks in the first stretch of a set the listener steered or asked for: short, so it is ready soon. */
         private const val DJ_STEERED_TRACKS = 16
+
+        /** Songs [steerNext] asks for when the DJ is not the one choosing. */
+        private const val STEERED_SONGS = 20
         /** Tail grace: ending within this of a song's end still counts as played. */
         private const val DJ_SESSION_END_GRACE_MS = 15_000L
     }

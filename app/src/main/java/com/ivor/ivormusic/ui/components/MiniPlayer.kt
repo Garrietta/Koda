@@ -71,7 +71,10 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
@@ -125,6 +128,10 @@ fun MiniPlayerContent(
      * A tap on the cover opens the player instead of toggling playback.
      */
     isBubble: Boolean = false,
+    /** The bubble stands in the Refrain dock and a tap on it pauses and plays, which it says by showing a play mark while paused. */
+    circleToggles: Boolean = false,
+    /** Opens the player, for a screen reader where [onClick] does something else. */
+    onOpen: () -> Unit = onClick,
     /** The user's choices for the pill: which buttons, what the cover does, its colours. */
     customization: MiniPlayerCustomization,
     /**
@@ -214,6 +221,13 @@ fun MiniPlayerContent(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(50))
+            .then(
+                if (circleToggles) {
+                    Modifier.semantics { customActions = listOf(CustomAccessibilityAction(expandLabel) { onOpen(); true }) }
+                } else {
+                    Modifier
+                }
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick?.let { action ->
@@ -273,11 +287,11 @@ fun MiniPlayerContent(
                             .clickable(
                                 interactionSource = artworkInteraction,
                                 indication = null,
-                                enabled = artworkTogglesPlayback || isBubble,
-                                onClickLabel = if (isBubble) expandLabel else if (isPlaying) pauseLabel else playLabel,
+                                enabled = if (circleToggles) !(isBuffering && playWhenReady) else artworkTogglesPlayback || isBubble,
+                                onClickLabel = if (isBubble && !circleToggles) expandLabel else if (isPlaying) pauseLabel else playLabel,
                                 role = Role.Button,
                                 onClick = {
-                                    if (isBubble) {
+                                    if (isBubble && !circleToggles) {
                                         // The bubble is a minimized icon: tapping
                                         // it opens the full player.
                                         onClick()
@@ -310,6 +324,7 @@ fun MiniPlayerContent(
                             },
                             coverModifier = Modifier.scale(artworkScale)
                         )
+                        if (circleToggles) CircleMark(paused = !isPlaying, loading = isBuffering && playWhenReady)
                     }
                 }
             }
@@ -423,6 +438,25 @@ fun MiniPlayerContent(
                 }
             }
         }
+    }
+}
+
+/** Over the cover in the dock: a play mark while paused, and what is being waited for while a song resolves. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CircleMark(paused: Boolean, loading: Boolean) {
+    val shown by animateFloatAsState(if (paused || loading) 1f else 0f, label = "circleMark")
+    if (shown <= 0f) return
+    Box(
+        Modifier
+            .size(MINI_ARTWORK_SLOT)
+            .graphicsLayer { alpha = shown }
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.46f)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (loading) LoadingIndicator(color = ON_SCRIM, modifier = Modifier.size(34.dp))
+        else Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ON_SCRIM, modifier = Modifier.size(28.dp))
     }
 }
 

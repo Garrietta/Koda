@@ -16,6 +16,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import com.ivor.ivormusic.ui.home.refrainHold
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -54,6 +55,22 @@ import kotlin.math.roundToInt
 private const val PLAYER_BACK_PEEK = 0.72f
 
 /**
+ * The collapsed player as the circle in the middle of the Refrain dock:
+ * [centerX] from the window's start edge, and what holding it does. The host
+ * draws what opens on a hold; this only says when and where the finger went.
+ */
+@androidx.compose.runtime.Stable
+class RefrainCircle(
+    val centerX: androidx.compose.ui.unit.Dp,
+    val onHold: () -> Unit,
+    val onHoldMove: (androidx.compose.ui.geometry.Offset) -> Unit,
+    val onHoldEnd: (lifted: Boolean) -> Unit,
+)
+
+/** Somewhere inside the player that can be asked for from outside it. */
+enum class PlayerAsk { QUEUE, OPTIONS }
+
+/**
  * A container that expands from a MiniPlayer (floating pill) to a Full Screen Player.
  * Uses a single animated progress value to drive all property interpolations for optimal performance.
  * Leverages Material Physics motion scheme for smooth, interruptible animations.
@@ -66,7 +83,7 @@ private const val PLAYER_BACK_PEEK = 0.72f
  * - Swipe DOWN on full player: Collapse to mini player
  */
 /** The collapsed pill as a bubble: its 52dp artwork slot and the 8dp round it. */
-private val MINI_BUBBLE_SIZE = 68.dp
+private val MINI_BUBBLE_SIZE = com.ivor.ivormusic.ui.home.REFRAIN_CIRCLE
 
 /** The share of the expansion over which a bubble widens back into the pill. */
 private const val MINI_BUBBLE_RELEASE = 0.2f
@@ -140,6 +157,11 @@ fun ExpandablePlayer(
     collapsedEndInset: androidx.compose.ui.unit.Dp = 0.dp,
     /** The widest the collapsed pill may grow; unspecified is the full page. */
     collapsedMaxWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
+    /** Set, the pill is always its bubble, standing in the Refrain dock: see [RefrainCircle]. */
+    circle: RefrainCircle? = null,
+    /** Somewhere inside the player to open it on, until [onAskHandled]. */
+    ask: PlayerAsk? = null,
+    onAskHandled: () -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     /** Hand the playing song to the video player; null where there is none. */
     onWatchAsVideo: (() -> Unit)? = null,
@@ -262,6 +284,19 @@ fun ExpandablePlayer(
     // also stands down while the queue is open, so neither depends on that.
     val queueOpen = remember { mutableStateOf(false) }
     LaunchedEffect(isExpanded) { if (!isExpanded) queueOpen.value = false }
+    val nowPlayingOptionsOpen = remember { mutableStateOf(false) }
+    // The effects that shut both on collapse have run by the time the player
+    // is open, so what was asked for is opened only then.
+    LaunchedEffect(ask, isExpanded) {
+        when {
+            ask == null -> Unit
+            !isExpanded -> onExpandChange(true)
+            else -> {
+                if (ask == PlayerAsk.QUEUE) queueOpen.value = true else nowPlayingOptionsOpen.value = true
+                onAskHandled()
+            }
+        }
+    }
     PredictiveBackHandler(enabled = isExpanded && !queueOpen.value) { events ->
         try {
             events.collect { event ->
@@ -313,7 +348,7 @@ fun ExpandablePlayer(
     // first part of the expansion, so the container transform starts from the
     // shape it has always started from.
     val bubbleFraction: () -> Float = {
-        collapsedBubbleFraction().coerceIn(0f, 1f) *
+        (if (circle != null) 1f else collapsedBubbleFraction().coerceIn(0f, 1f)) *
             (1f - (expandProgress / MINI_BUBBLE_RELEASE).coerceIn(0f, 1f))
     }
 
@@ -335,6 +370,20 @@ fun ExpandablePlayer(
     val miniCustomization by remember(context) {
         com.ivor.ivormusic.data.ThemePreferences(context)
     }.miniPlayerCustomization.collectAsState()
+
+    // In the dock the circle is the song's own switch: a tap pauses it and a
+    // pull up opens it. Whoever has the pill's cover open the player keeps that.
+    val circleToggles = circle != null &&
+        miniCustomization.coverTap == com.ivor.ivormusic.data.MiniCoverTap.PLAY_PAUSE
+    val playerHaptics = rememberPlayerHaptics()
+    val collapsedTap: () -> Unit = {
+        if (circleToggles) {
+            playerHaptics.playPause(!isPlaying)
+            onPlayPauseClick()
+        } else {
+            onExpandChange(true)
+        }
+    }
 
     // Collapsed shows surface, expanded shows transparent - but opaque until
     // the content inside is solid; see containerBackdropAlpha for why.
@@ -369,7 +418,6 @@ fun ExpandablePlayer(
     // Swipe up on the expanded player opens the options sheet. Longer than
     // the collapse swipe, so a slightly upward flick does not open it.
     val optionsSwipeThreshold = with(density) { 80.dp.toPx() }
-    val nowPlayingOptionsOpen = remember { mutableStateOf(false) }
     val haptics = com.ivor.ivormusic.util.rememberKodaHaptics()
     LaunchedEffect(isExpanded) { if (!isExpanded) nowPlayingOptionsOpen.value = false }
     
@@ -467,12 +515,25 @@ fun ExpandablePlayer(
                     ).roundToInt().coerceAtMost(constraints.maxHeight)
                     val placeable = measurable.measure(Constraints.fixed(width, height))
                     layout(constraints.maxWidth, constraints.maxHeight) {
-                        placeable.placeRelative(
-                            constraints.maxWidth - width,
-                            constraints.maxHeight - height
-                        )
+                        // Into the end corner, or round the dock's own middle.
+                        val x = if (circle == null) {
+                            constraints.maxWidth - width
+                        } else {
+                            androidx.compose.ui.util.lerp(
+                                (constraints.maxWidth - width) / 2f,
+                                (circle.centerX - startPadding.coerceAtLeast(0.dp)).toPx() - width / 2f,
+                                fraction,
+                            ).roundToInt()
+                        }
+                        placeable.placeRelative(x, constraints.maxHeight - height)
                     }
                 }
+                .refrainHold(
+                    enabled = circle != null && !isExpanded,
+                    onStart = { circle?.onHold?.invoke() },
+                    onMove = { circle?.onHoldMove?.invoke(it) },
+                    onEnd = { circle?.onHoldEnd?.invoke(it) },
+                )
                 .pointerInput(isExpanded, nowPlayingOptionsOpen.value) {
                     if (isExpanded && !nowPlayingOptionsOpen.value) {
                         // Expanded: Only handle vertical drag for collapse.
@@ -504,13 +565,15 @@ fun ExpandablePlayer(
                 .miniSkipGesture(miniSkip, enabled = !isExpanded && miniCustomization.swipeToSkip)
                 .pointerInput(
                     isExpanded, miniDismissThresholdPx, miniFlingVelocityPx,
-                    miniCustomization.swipeToDismiss
+                    miniCustomization.swipeToDismiss, circle == null
                 ) {
                     if (!isExpanded) {
                         // With the dismiss turned off the pill does not follow
                         // the finger down either: a pull that can end nowhere
                         // should not start.
-                        val canDismiss = miniCustomization.swipeToDismiss
+                        // Nor from the dock, where down is the way to the
+                        // system's own gesture and would empty the queue.
+                        val canDismiss = miniCustomization.swipeToDismiss && circle == null
                         // Collapsed: up expands, down dismisses. Only the
                         // downward pull moves the pill: an expansion is its own
                         // animation, so following the finger up would promise
@@ -597,7 +660,7 @@ fun ExpandablePlayer(
                         )
                     }
                 }
-                .clickable(enabled = !isExpanded) { onExpandChange(true) },
+                .clickable(enabled = !isExpanded) { collapsedTap() },
             // Capped to half the surface's own size, whatever that is this
             // frame: the same radius is a pill at full width and a circle
             // as a bubble, and is never larger than the shape allows.
@@ -672,11 +735,13 @@ fun ExpandablePlayer(
                             moving = miniShown,
                             onPlayPauseClick = onPlayPauseClick,
                             onNextClick = onNextClick,
-                            onClick = { onExpandChange(true) },
+                            onClick = collapsedTap,
+                            circleToggles = circleToggles,
+                            onOpen = { onExpandChange(true) },
                             // Shrunk to a bubble, the cover is the whole
                             // control: tapping it opens the player.
                             isBubble = bubbleFraction() > 0.5f,
-                            onLongClick = when (miniCustomization.longPress) {
+                            onLongClick = if (circle != null) null else when (miniCustomization.longPress) {
                                 com.ivor.ivormusic.data.MiniLongPress.NOTHING -> null
                                 // The options sheet belongs to the open
                                 // player, so the pill opens both.

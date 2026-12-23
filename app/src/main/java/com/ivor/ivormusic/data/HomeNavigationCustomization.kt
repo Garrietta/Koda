@@ -19,6 +19,12 @@ enum class StartTab(val id: String) {
  */
 enum class HomeLayout(val id: String) {
     /**
+     * The song playing is a circle in the middle of the bar on every page,
+     * and Home opens on what plays after it. See `ui/theme/RefrainTokens.kt`.
+     */
+    REFRAIN("refrain"),
+
+    /**
      * The playing song leads Home, with the queue as a carousel; tabs for
      * Home, Search, the DJ and the Library sit in a pill that also holds the
      * player once the top of Home has scrolled away.
@@ -29,7 +35,7 @@ enum class HomeLayout(val id: String) {
     TILES("tiles");
 
     companion object {
-        fun fromId(id: String?): HomeLayout = entries.firstOrNull { it.id == id } ?: LISTEN
+        fun fromId(id: String?): HomeLayout = entries.firstOrNull { it.id == id } ?: REFRAIN
     }
 }
 
@@ -85,5 +91,8 @@ data class HomeNavigationCustomization(
      */
     val showBar: Boolean = true,
     /** Which music Home is drawn while the classic one is off. */
-    val layout: HomeLayout = HomeLayout.LISTEN,
-)
+    val layout: HomeLayout = HomeLayout.REFRAIN,
+) {
+    /** The layouts whose Home opens on the song's block, with Search and the DJ as tabs of their own. */
+    val leadsWithSong: Boolean get() = layout == HomeLayout.REFRAIN || layout == HomeLayout.LISTEN
+}

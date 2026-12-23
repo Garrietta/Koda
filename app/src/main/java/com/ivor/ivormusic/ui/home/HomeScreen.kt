@@ -470,11 +470,16 @@ fun HomeScreen(
     // The user's choices for the bar: whether it hides, when it names its
     // tabs, and which layout music mode has.
     val homeNavigation by homePreferences.homeNavigation.collectAsState()
-    // The Listen now layout: the playing song leads Home, and one pill holds
-    // the tabs and the player. Its Search is the Explore tab's place.
-    val listenLayout = spotlightHome && !videoMode &&
-        homeNavigation.layout == com.ivor.ivormusic.data.HomeLayout.LISTEN
+    // The layouts led by the song: its block opens Home, and Search is the
+    // Explore tab's place. In Listen now one pill holds the tabs and the
+    // player; in Refrain the song is a circle in the middle of the bar.
+    val listenLayout = spotlightHome && !videoMode && homeNavigation.leadsWithSong
+    val refrainLayout = listenLayout &&
+        homeNavigation.layout == com.ivor.ivormusic.data.HomeLayout.REFRAIN
     val listenLayoutNow by rememberUpdatedState(listenLayout)
+    // The queue or the options asked for from outside the player: the dock's
+    // circle and Home's block. The player opens on it and lets go of it.
+    var playerAsk by remember { mutableStateOf<com.ivor.ivormusic.ui.player.PlayerAsk?>(null) }
     // A song started from a list. The Listen now layout already shows it, on
     // Home's block or in the pill, so the page stays where it is; the other
     // layouts open the player on it as they always have.
@@ -918,10 +923,16 @@ fun HomeScreen(
     val barShown = homeNavigation.showBar || videoMode || !spotlightHome || listenLayout
     // The pill that holds tabs and player both; from a rail's width up the
     // rail has the tabs, and the player floats on its own as it always has.
-    val playerNav = listenLayout && !useRail && !nonExpressiveNavigationBar
+    val playerNav = listenLayout && !refrainLayout && !useRail && !nonExpressiveNavigationBar
+    // The Refrain dock, lying along the bottom or standing beside a page wide
+    // enough for a rail. Material's own bar has no middle to stand in, so with
+    // that chosen the player is the ordinary pill.
+    val dock = refrainLayout && !nonExpressiveNavigationBar
+    val standingDock = dock && useRail
     val contentStartInset = safeStartInset + when {
         !useRail || !barShown -> 0.dp
         nonExpressiveNavigationBar -> HOME_STANDARD_RAIL_RESERVE
+        standingDock -> REFRAIN_RAIL_RESERVE
         else -> HOME_FLOATING_RAIL_RESERVE
     }
     val contentEndInset = safeEndInset
@@ -934,9 +945,20 @@ fun HomeScreen(
         useRail -> 0.dp
         nonExpressiveNavigationBar -> 84.dp
         playerNav -> PLAYER_NAV_MARGIN + PLAYER_NAV_HEIGHT
+        dock -> REFRAIN_MARGIN + REFRAIN_DOCK
         else -> 88.dp
     }
+    // Up from the screen's inset to the middle of the dock, which is the middle of the circle.
+    val circleCenterY = if (standingDock) {
+        com.ivor.ivormusic.ui.theme.windowDpSize().height / 2 -
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else {
+        REFRAIN_MARGIN + REFRAIN_DOCK / 2
+    }
+    val circleCenterX = if (standingDock) safeStartInset + REFRAIN_MARGIN + REFRAIN_RAIL / 2
+        else com.ivor.ivormusic.ui.theme.windowDpSize().width / 2
     val miniPlayerCollapsedSpacing = when {
+        dock -> circleCenterY - REFRAIN_CIRCLE / 2
         useRail -> 12.dp
         // No bar: the pill takes the bar's place, its middle on the line
         // the bar's middle was on, rather than floating above a gap.
@@ -950,7 +972,7 @@ fun HomeScreen(
     // stays pinned, so there is nothing for the pill to follow there, and a
     // rail never hides.
     val miniPlayerFollowDistancePx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        if (nonExpressiveNavigationBar || useRail || !barShown || playerNav) 0f
+        if (nonExpressiveNavigationBar || useRail || !barShown || playerNav || dock) 0f
         else (miniPlayerCollapsedSpacing - MINI_PLAYER_RESTING_GAP).toPx()
     }
     val miniPlayerFollowOffsetPx: () -> Float = {
@@ -1009,7 +1031,7 @@ fun HomeScreen(
     val steppingHomeNow by rememberUpdatedState(steppingHome)
     // On the unfolded Home the Now playing panel takes the bar's place, so
     // the bar is hidden there until a page opens over Home.
-    val panelHome = homeSteps.panelShowing && !homePages.anyOpen && selectedTab == TAB_HOME && !videoMode
+    val panelHome = !dock && homeSteps.panelShowing && !homePages.anyOpen && selectedTab == TAB_HOME && !videoMode
     val panelHomeNow by rememberUpdatedState(panelHome)
     // At the top of the Listen now Home the playing song is on the page, so
     // the pill is tabs alone; the player comes into it as that block scrolls
@@ -1049,6 +1071,8 @@ fun HomeScreen(
             // The pill grows by the player's room rather than carrying it above itself.
             playerNav && !hasVideoMiniPlayer ->
                 PLAYER_NAV_MARGIN + if (musicPillVisible) PLAYER_NAV_EXPANDED_HEIGHT else PLAYER_NAV_HEIGHT
+            // The circle stands in the bar, so the song takes no room of its own.
+            dock && !hasVideoMiniPlayer -> navigationOverlayInset + if (standingDock) 0.dp else 6.dp
             musicPillVisible && hasVideoMiniPlayer -> navigationOverlayInset + 196.dp
             hasVideoMiniPlayer -> navigationOverlayInset + 108.dp
             musicPillVisible -> navigationOverlayInset + 100.dp
@@ -1063,7 +1087,7 @@ fun HomeScreen(
     // music bubble once the pill has closed into it. With the video mini bar
     // up, or a pinned bar or rail, nothing moves and it is the resting inset.
     val overlaysMove by rememberUpdatedState(
-        !nonExpressiveNavigationBar && !useRail && !hasVideoMiniPlayer && !playerNav
+        !nonExpressiveNavigationBar && !useRail && !hasVideoMiniPlayer && !playerNav && !dock
     )
     val overlayNavInset by rememberUpdatedState(navigationOverlayInset)
     val overlayHasMusicPill by rememberUpdatedState(musicPillVisible)
@@ -1537,7 +1561,20 @@ fun HomeScreen(
                                                 },
                                                 onRequestedBlockHandled = { com.ivor.ivormusic.MainActivity.pendingHomePage.value = null },
                                                 listenHero = if (!listenLayout) null else { topInset, panel, topBar, heroModifier, collapse ->
-                                                    ListenHeroFor(
+                                                    if (refrainLayout) NextStageFor(
+                                                        viewModel = playerViewModel,
+                                                        recent = recentlyPlayed,
+                                                        liked = spotlightLiked,
+                                                        onPlayRecent = { song -> playerViewModel.playQueue(recentlyPlayed, song) },
+                                                        onOpenPlayer = { showPlayerSheet = true },
+                                                        onOpenQueue = { playerAsk = com.ivor.ivormusic.ui.player.PlayerAsk.QUEUE },
+                                                        onOpenDj = { selectedTab = TAB_AIDJ },
+                                                        topInset = topInset,
+                                                        panel = panel,
+                                                        topBar = topBar,
+                                                        modifier = heroModifier,
+                                                        collapse = collapse,
+                                                    ) else ListenHeroFor(
                                                         viewModel = playerViewModel,
                                                         recent = recentlyPlayed,
                                                         onPlayRecent = { song -> playerViewModel.playQueue(recentlyPlayed, song) },
@@ -2248,6 +2285,12 @@ fun HomeScreen(
             }
         )
 
+        // The circle with no song in it: what was playing last, or else the DJ.
+        val startSomething: () -> Unit = {
+            navBarHaptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            val last = recentlyPlayed.firstOrNull()
+            if (last != null) playerViewModel.playQueue(recentlyPlayed, last) else selectedTab = TAB_AIDJ
+        }
         if (!barShown) {
             // Nothing to draw: Home is the navigation.
         } else if (useRail) {
@@ -2261,6 +2304,21 @@ fun HomeScreen(
                     scrub = navScrub,
                     onSelect = selectNavTab,
                     modifier = Modifier.align(Alignment.CenterStart)
+                )
+            } else if (standingDock) {
+                RefrainRail(
+                    tabs = railTabs,
+                    selectedTab = selectedTab,
+                    scrub = navScrub,
+                    labels = homeNavigation.tabLabels,
+                    hasSong = currentSong != null,
+                    onStart = startSomething,
+                    onSelect = selectNavTab,
+                    // The circle is as wide as the bar and a little more, so
+                    // it is the bar's own edge that keeps the margin.
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = safeStartInset + REFRAIN_MARGIN - 2.dp)
                 )
             } else {
                 HomeFloatingRail(
@@ -2307,6 +2365,40 @@ fun HomeScreen(
                     )
                 }
             }
+        } else if (dock) {
+            // What scrolls under the dock fades into the page behind it, as
+            // it does under the Listen now pill.
+            val pageGround = MaterialTheme.colorScheme.background
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(REFRAIN_MARGIN + REFRAIN_DOCK + navBarInset + PLAYER_NAV_FADE)
+                    .drawBehind {
+                        drawRect(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to pageGround.copy(alpha = 0f),
+                                1f to pageGround,
+                                endY = PLAYER_NAV_FADE.toPx() + REFRAIN_DOCK.toPx() / 2,
+                            )
+                        )
+                    }
+            )
+            RefrainDock(
+                tabs = navTabs.map { (index, label, icons) -> HomeNavTab(index, label, icons.first, icons.second) },
+                selectedTab = selectedTab,
+                scrub = navScrub,
+                labels = homeNavigation.tabLabels,
+                hasSong = currentSong != null,
+                onStart = startSomething,
+                onSelect = selectNavTab,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    // The bar's own foot is what keeps the margin; the ring
+                    // round the circle stands out past it.
+                    .padding(start = REFRAIN_MARGIN, end = REFRAIN_MARGIN, bottom = REFRAIN_MARGIN - 6.dp)
+            )
         } else if (playerNav) {
             // What scrolls up under the pill fades into the page behind it,
             // and is gone by the pill's top edge: anything still showing there
@@ -2461,8 +2553,59 @@ fun HomeScreen(
             }
         }
 
+        // Holding the dock's circle opens this over the page and under the
+        // circle, which is drawn next.
+        val fan = remember { RefrainFanState() }
+        val fanDensity = LocalDensity.current.density
+        val fanRtl = shellLayoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+        if (dock) {
+            RefrainFan(fan, standingDock, circleCenterX, circleCenterY + navBarInset)
+            RefrainSay(
+                song = currentSong,
+                // Home's block has the title for as long as it is on the page.
+                silent = showPlayerSheet || fan.open ||
+                    (selectedTab == TAB_HOME && homeSteps.heroLanding && !homePages.anyOpen && heroInView),
+                onOpen = { showPlayerSheet = true },
+                modifier = Modifier
+                    .align(if (standingDock) Alignment.CenterStart else Alignment.BottomCenter)
+                    .then(
+                        if (standingDock) Modifier.padding(start = contentStartInset)
+                        else Modifier.navigationBarsPadding().padding(bottom = REFRAIN_SAY_BOTTOM)
+                    )
+            )
+        }
+        val steerFrom: (com.ivor.ivormusic.data.DjSteer) -> Unit = { steer ->
+            playerViewModel.steerNext(steer, recentlyPlayed, viewModel.likedSongs.value)
+        }
+
         // Expandable Player (Mini <-> Full Screen)
         ExpandablePlayer(
+            circle = if (!dock) null else com.ivor.ivormusic.ui.player.RefrainCircle(
+                centerX = circleCenterX,
+                onHold = {
+                    navBarHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    fan.start()
+                },
+                onHoldMove = { by ->
+                    if (fan.move(fan.petalFor(by, standingDock, fanDensity, fanRtl))) {
+                        navBarHaptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                },
+                onHoldEnd = { lifted ->
+                    val petal = fan.end(lifted)
+                    if (petal != null) navBarHaptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    when (petal) {
+                        RefrainPetal.LIKE -> playerViewModel.toggleCurrentSongLike()
+                        RefrainPetal.MORE -> steerFrom(com.ivor.ivormusic.data.DjSteer.MORE_LIKE_THIS)
+                        RefrainPetal.NEXT -> playerAsk = com.ivor.ivormusic.ui.player.PlayerAsk.QUEUE
+                        RefrainPetal.NEW -> steerFrom(com.ivor.ivormusic.data.DjSteer.SURPRISE)
+                        RefrainPetal.OPTIONS -> playerAsk = com.ivor.ivormusic.ui.player.PlayerAsk.OPTIONS
+                        null -> Unit
+                    }
+                },
+            ),
+            ask = playerAsk,
+            onAskHandled = { playerAsk = null },
             isExpanded = showPlayerSheet,
             onExpandChange = { showPlayerSheet = it },
             currentSong = currentSong,
@@ -2490,9 +2633,10 @@ fun HomeScreen(
                     else -> 0f
                 }
             },
-            collapsedStartInset = contentStartInset,
+            // The circle stands beside the page rather than over it.
+            collapsedStartInset = if (standingDock) 0.dp else contentStartInset,
             collapsedEndInset = contentEndInset,
-            collapsedMaxWidth = if (useRail) MINI_PLAYER_MAX_WIDE_WIDTH else androidx.compose.ui.unit.Dp.Unspecified,
+            collapsedMaxWidth = if (standingDock) androidx.compose.ui.unit.Dp.Unspecified else if (useRail) MINI_PLAYER_MAX_WIDE_WIDTH else androidx.compose.ui.unit.Dp.Unspecified,
             onWatchAsVideo = onWatchAsVideo,
             onArtistClick = { artistName ->
                 // Collapse the player and open the artist inside the music

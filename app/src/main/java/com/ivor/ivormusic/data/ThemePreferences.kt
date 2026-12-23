@@ -49,7 +49,7 @@ class ThemePreferences private constructor(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(
         PREFS_NAME, Context.MODE_PRIVATE
-    ).also { adoptSongColors(it) }
+    ).also { adoptSongColors(it); adoptRefrain(it) }
 
     private val _lyricsConfiguration = MutableStateFlow(readLyricsConfiguration())
     val lyricsConfiguration: StateFlow<LyricsConfiguration> = _lyricsConfiguration.asStateFlow()
@@ -624,6 +624,22 @@ class ThemePreferences private constructor(context: Context) {
             if (prefs.getString(KEY_COLOR_PALETTE, null) == "rondo") edit.remove(KEY_COLOR_PALETTE)
             edit.apply()
         }
+
+        private const val KEY_REFRAIN_ADOPTED = "refrain_layout_adopted"
+
+        /**
+         * Listen now was the layout everyone had, and any change to the bar's
+         * settings wrote it down, so a stored one is not a choice of it. It is
+         * let go once, for the layout that replaced it; choosing it again in
+         * Settings stands. The tiles were always a choice and are left alone.
+         */
+        private fun adoptRefrain(prefs: SharedPreferences) {
+            if (prefs.getBoolean(KEY_REFRAIN_ADOPTED, false)) return
+            val edit = prefs.edit().putBoolean(KEY_REFRAIN_ADOPTED, true)
+            if (prefs.getString(KEY_HOME_LAYOUT, null) == HomeLayout.LISTEN.id) edit.remove(KEY_HOME_LAYOUT)
+            edit.apply()
+        }
+
         const val KEY_APP_ICON = "app_icon"
         const val DEFAULT_APP_ICON = "default"
         private const val KEY_PALETTE_STYLE = "palette_style"

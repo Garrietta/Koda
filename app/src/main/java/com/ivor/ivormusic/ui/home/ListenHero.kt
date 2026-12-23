@@ -215,140 +215,115 @@ internal fun ListenHero(
     /** The block's closing into Home's top bar; null where it stands still. */
     collapse: HeroCollapse? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val ground = scheme.primaryContainer
-    val ink = scheme.onPrimaryContainer
     val playing = cards.firstOrNull { it.distance == 0 }?.song
     val windowHeight = com.ivor.ivormusic.ui.theme.windowDpSize().height
-    Column(
-        modifier
-            .fillMaxWidth()
-            .then(
-                if (panel) {
-                    Modifier.clip(RoundedCornerShape(36.dp))
-                } else {
-                    // In the layer block, so the corners follow the scroll without a recomposition.
-                    Modifier.graphicsLayer {
-                        val corner = collapse?.corner ?: HERO_CORNER.toPx()
-                        shape = RoundedCornerShape(0f, 0f, corner, corner)
-                        clip = true
-                    }
+    HeroBlock(topInset, panel, modifier, collapse) { ground, ink ->
+        topBar()
+        if (panel) Spacer(Modifier.height(16.dp))
+        if (playing == null) {
+            NothingYet(ink, onOpenDj)
+            return@HeroBlock
+        }
+        HeroCarousel(
+            cards = cards,
+            // Tall enough to be the page's picture, short enough on a
+            // folded phone's outer screen to leave the tabs in view.
+            height = (windowHeight * 0.29f).coerceIn(150.dp, if (panel) 260.dp else 300.dp),
+            onCard = onCard,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            swipes = hasSong,
+        )
+        Row(
+            Modifier.padding(start = 20.dp, end = 12.dp, top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AnimatedContent(
+                targetState = Triple(playing.title, playing.artist, hasSong),
+                transitionSpec = {
+                    fadeIn(androidx.compose.animation.core.tween(260)) togetherWith fadeOut(androidx.compose.animation.core.tween(160))
                 },
-            )
-            .background(ground)
-            // Inside the block's color: the contents fade into it as it closes.
-            .graphicsLayer { alpha = collapse?.contents ?: 1f }
-            .padding(top = topInset, bottom = 18.dp),
-    ) {
-        // Everything on the block is drawn in a scheme made from its two colors.
-        MaterialTheme(colorScheme = scheme.onBlock(ground, ink)) {
-            topBar()
-            if (panel) Spacer(Modifier.height(16.dp))
-            if (playing == null) {
-                NothingYet(ink, onOpenDj)
-                return@MaterialTheme
-            }
-            HeroCarousel(
-                cards = cards,
-                // Tall enough to be the page's picture, short enough on a
-                // folded phone's outer screen to leave the tabs in view.
-                height = (windowHeight * 0.29f).coerceIn(150.dp, if (panel) 260.dp else 300.dp),
-                onCard = onCard,
-                onNext = onNext,
-                onPrevious = onPrevious,
-                swipes = hasSong,
-            )
-            Row(
-                Modifier.padding(start = 20.dp, end = 12.dp, top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AnimatedContent(
-                    targetState = Triple(playing.title, playing.artist, hasSong),
-                    transitionSpec = {
-                        fadeIn(androidx.compose.animation.core.tween(260)) togetherWith fadeOut(androidx.compose.animation.core.tween(160))
-                    },
-                    label = "heroTitle",
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(
-                            enabled = hasSong,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = stringResource(R.string.cd_open_player),
-                            onClick = onOpenPlayer,
-                        ),
-                ) { (title, artist, live) ->
-                    Column {
-                        if (!live || fromDj) {
-                            Text(
-                                stringResource(if (live) R.string.listen_from_dj else R.string.listen_pick_up),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = ink,
-                                maxLines = 1,
-                            )
-                        }
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            artist,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (hasSong) {
-                    IconButton(onClick = onLike, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = stringResource(R.string.cd_favorite),
-                            tint = ink,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-            }
-            val amplitude by animateFloatAsState(if (isPlaying) 1f else 0f, label = "heroWave")
-            LinearWavyProgressIndicator(
-                progress = { progress().coerceIn(0f, 1f) },
-                color = ink,
-                trackColor = ink.copy(alpha = 0.3f),
-                // Still while paused, as every progress line in the app is.
-                amplitude = { amplitude },
+                label = "heroTitle",
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-                    .clearAndSetSemantics { },
-            )
-            HeroControls(
-                isPlaying = isPlaying,
-                isLoading = isLoading,
-                hasSong = hasSong,
-                ground = ground,
-                ink = ink,
-                onToggle = onToggle,
-                onNext = onNext,
-                onPrevious = onPrevious,
-                onOpenDj = onOpenDj,
-            )
-            if (panel && upNext.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.widget_up_next),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = ink,
-                    modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp),
-                )
-                LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    items(upNext, key = { it.id }) { item ->
-                        QueueRow(item.song, ink) { onCard(HeroCard(item.id, item.song, 1)) }
+                    .weight(1f)
+                    .clickable(
+                        enabled = hasSong,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = stringResource(R.string.cd_open_player),
+                        onClick = onOpenPlayer,
+                    ),
+            ) { (title, artist, live) ->
+                Column {
+                    if (!live || fromDj) {
+                        Text(
+                            stringResource(if (live) R.string.listen_from_dj else R.string.listen_pick_up),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ink,
+                            maxLines = 1,
+                        )
                     }
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        artist,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (hasSong) {
+                IconButton(onClick = onLike, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = stringResource(R.string.cd_favorite),
+                        tint = ink,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+        }
+        val amplitude by animateFloatAsState(if (isPlaying) 1f else 0f, label = "heroWave")
+        LinearWavyProgressIndicator(
+            progress = { progress().coerceIn(0f, 1f) },
+            color = ink,
+            trackColor = ink.copy(alpha = 0.3f),
+            // Still while paused, as every progress line in the app is.
+            amplitude = { amplitude },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .clearAndSetSemantics { },
+        )
+        HeroControls(
+            isPlaying = isPlaying,
+            isLoading = isLoading,
+            hasSong = hasSong,
+            ground = ground,
+            ink = ink,
+            onToggle = onToggle,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onOpenDj = onOpenDj,
+        )
+        if (panel && upNext.isNotEmpty()) {
+            Text(
+                stringResource(R.string.widget_up_next),
+                style = MaterialTheme.typography.titleMedium,
+                color = ink,
+                modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp),
+            )
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                items(upNext, key = { it.id }) { item ->
+                    QueueRow(item.song, ink) { onCard(HeroCard(item.id, item.song, 1)) }
                 }
             }
         }
@@ -522,6 +497,47 @@ private fun RowScope.HeroButton(
     ) {
         if (loading) LoadingIndicator(color = content, modifier = Modifier.size(32.dp))
         else Icon(icon, contentDescription = label, tint = content, modifier = Modifier.size(28.dp))
+    }
+}
+
+/**
+ * The block of the song's color at the top of a Home: the page's first item on
+ * a phone, closing into the top bar with [collapse], and a card down one side
+ * of the page as a [panel]. Its content is drawn in a scheme made from the
+ * block's two colors, which it is also given.
+ */
+@Composable
+internal fun HeroBlock(
+    topInset: Dp,
+    panel: Boolean,
+    modifier: Modifier = Modifier,
+    collapse: HeroCollapse? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.(ground: Color, ink: Color) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ground = scheme.primaryContainer
+    val ink = scheme.onPrimaryContainer
+    Column(
+        modifier
+            .fillMaxWidth()
+            .then(
+                if (panel) {
+                    Modifier.clip(RoundedCornerShape(36.dp))
+                } else {
+                    // In the layer block, so the corners follow the scroll without a recomposition.
+                    Modifier.graphicsLayer {
+                        val corner = collapse?.corner ?: HERO_CORNER.toPx()
+                        shape = RoundedCornerShape(0f, 0f, corner, corner)
+                        clip = true
+                    }
+                },
+            )
+            .background(ground)
+            // Inside the block's color: the contents fade into it as it closes.
+            .graphicsLayer { alpha = collapse?.contents ?: 1f }
+            .padding(top = topInset, bottom = 18.dp),
+    ) {
+        MaterialTheme(colorScheme = scheme.onBlock(ground, ink)) { content(ground, ink) }
     }
 }
 

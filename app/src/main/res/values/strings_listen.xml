@@ -57,5 +57,5 @@
     <string name="listen_layout_listen_sub">The playing song leads Home, with tabs and the player in one bar</string>
     <string name="listen_layout_tiles_sub">Large color tiles, each opening a page of its own</string>
     <string name="listen_layout_classic_sub">A hero and carousels</string>
-    <string name="listen_bar_fixed">The Listen now layout always shows its bar, which holds the player</string>
+    <string name="listen_bar_fixed">This layout always shows its bar, which holds the song</string>
 </resources>

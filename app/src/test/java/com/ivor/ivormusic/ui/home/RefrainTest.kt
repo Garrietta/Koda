@@ -1,0 +1,216 @@
+package com.ivor.ivormusic.ui.home
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.dp
+import com.ivor.ivormusic.data.DjSteer
+import com.ivor.ivormusic.data.HomeLayout
+import com.ivor.ivormusic.data.MusicQueueItem
+import com.ivor.ivormusic.data.NavTabLabels
+import com.ivor.ivormusic.data.Song
+import com.ivor.ivormusic.ui.components.rememberNavBarScrubState
+import kotlin.math.cos
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The Refrain layout: the circle, what holding it does, and the deck of what comes next. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h890dp-xhdpi", application = android.app.Application::class)
+class RefrainTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun song(id: String) = Song.fromYouTube(id, "Song $id", "Artist $id", "", 200_000L, null)
+    private fun row(id: String) = MusicQueueItem(id = "row-$id", song = song(id))
+
+    @Test fun `a thumb pointed at a petal has it, however far it went`() {
+        for (standing in listOf(false, true)) for (petal in RefrainPetal.entries) for (far in listOf(45f, 128f, 600f)) {
+            val angle = Math.toRadians(petalAngle(petal.ordinal, standing).toDouble())
+            assertEquals(petal, petalAt((cos(angle) * far).toFloat(), (sin(angle) * far).toFloat(), 40f, standing))
+        }
+    }
+
+    @Test fun `a thumb that has not moved, or points away, has none`() {
+        assertNull(petalAt(0f, -30f, 40f, standing = false))
+        assertNull(petalAt(0f, 120f, 40f, standing = false))
+        assertNull(petalAt(120f, 60f, 40f, standing = false))
+        assertNull(petalAt(-120f, 0f, 40f, standing = true))
+        assertNull(petalAt(0f, 0f, 40f, standing = true))
+    }
+
+    @Test fun `the fan gives what was chosen only when the finger lifts`() {
+        val fan = RefrainFanState()
+        fan.start()
+        assertTrue(fan.move(RefrainPetal.LIKE))
+        assertFalse("the same petal ticks once", fan.move(RefrainPetal.LIKE))
+        assertEquals(RefrainPetal.LIKE, fan.end(lifted = true))
+        fan.start()
+        assertNull("a new hold starts with nothing", fan.end(lifted = true))
+        fan.start()
+        fan.move(RefrainPetal.MORE)
+        assertNull("taken away, not let go", fan.end(lifted = false))
+    }
+
+    @Test fun `the deck moves up without a jump`() {
+        var last = deckPlace(0f)
+        assertEquals(DeckPlace(0f, 1f, 1f), last)
+        var at = 0f
+        while (at < 3f) {
+            at += 0.05f
+            val now = deckPlace(at)
+            assertTrue("further back is smaller and further along", now.scale <= last.scale && now.x >= last.x)
+            assertTrue("no jump at $at", now.x - last.x < 0.04f)
+            last = now
+        }
+        assertEquals("behind the last one shown", 0f, deckPlace(9f).alpha, 0f)
+    }
+
+    @Test fun `holding opens the fan and never also taps`() {
+        var taps = 0
+        val seen = mutableListOf<String>()
+        compose.setContent {
+            Box(
+                Modifier.size(100.dp).testTag("circle")
+                    .refrainHold(true, { seen += "hold" }, { seen += "move" }, { seen += "end $it" })
+                    .clickable { taps++ },
+            )
+        }
+        compose.onNodeWithTag("circle").performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals(1, taps)
+        assertEquals(emptyList<String>(), seen)
+
+        compose.onNodeWithTag("circle").performTouchInput {
+            down(center)
+            advanceEventTime(500)
+            moveBy(Offset(0f, -60f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals("hold", seen.first())
+        assertEquals("end true", seen.last())
+        assertTrue("move" in seen)
+        assertEquals("the hold is not a tap", 1, taps)
+    }
+
+    private var played: String? = null
+    private var steered: DjSteer? = null
+    private var undone = 0
+    private var next by mutableStateOf(listOf("a", "b", "c", "d", "e").map(::row))
+    private var playing by mutableStateOf<Song?>(null)
+
+    private fun stage() = compose.setContent {
+        NextStage(
+            song = playing, next = next, liked = false, steers = STEERS.filterNot { it.needsDj }, steering = null, failed = false,
+            recent = song("last"), likedSongs = listOf(song("l1"), song("l2")),
+            onPlay = { played = it.song.id }, onTakeOut = { out -> next = next.filterNot { it.id == out.id } }, onPutBack = { undone++ },
+            onSteer = { steered = it }, onLike = {}, onPlayRecent = { played = it.id }, onShuffleLiked = { played = "shuffled" },
+            onOpenPlayer = {}, onOpenQueue = { played = "queue" }, onOpenDj = { played = "dj" },
+            topInset = 24.dp, panel = false, topBar = {},
+        )
+    }
+
+    @Test fun `tapping a card plays it and flicking it takes it out`() {
+        playing = song("now")
+        stage()
+        compose.onNodeWithText("Song now").assertExists()
+        compose.onNodeWithContentDescription("Play Song a by Artist a").performClick()
+        assertEquals("a", played)
+        compose.onNodeWithContentDescription("Play Song a by Artist a").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(listOf("b", "c", "d", "e"), next.map { it.song.id })
+        compose.onNodeWithText("Undo").performClick()
+        assertEquals(1, undone)
+    }
+
+    @Test fun `a short pull leaves the queue alone`() {
+        playing = song("now")
+        stage()
+        compose.onNodeWithContentDescription("Play Song a by Artist a").performTouchInput { swipeLeft(startX = 300f, endX = 220f, durationMillis = 300) }
+        compose.waitForIdle()
+        assertEquals(5, next.size)
+    }
+
+    @Test fun `without the DJ only what works without it is offered`() {
+        playing = song("now")
+        stage()
+        compose.onNodeWithText("More like this").performClick()
+        assertEquals(DjSteer.MORE_LIKE_THIS, steered)
+        compose.onNodeWithText("Slower").assertDoesNotExist()
+    }
+
+    @Test fun `the end of the queue offers a way on`() {
+        playing = song("now")
+        next = emptyList()
+        stage()
+        compose.onNodeWithText("Keep it going").performClick()
+        assertEquals(DjSteer.MORE_LIKE_THIS, steered)
+    }
+
+    @Test fun `nothing playing is three ways to start`() {
+        stage()
+        compose.onNodeWithText("Carry on with Song last").performClick()
+        assertEquals("last", played)
+        compose.onNodeWithText("Your DJ").performClick()
+        assertEquals("dj", played)
+        compose.onNodeWithText("Shuffle Liked Songs").performClick()
+        assertEquals("shuffled", played)
+    }
+
+    @Test fun `the dock leaves its middle for the circle`() {
+        var selected = -1
+        var started = false
+        var hasSong by mutableStateOf(true)
+        compose.setContent {
+            RefrainDock(
+                tabs = listOf("One", "Two", "Three", "Four").mapIndexed { id, label -> HomeNavTab(id, label, Icons.Rounded.Home, Icons.Rounded.Home) },
+                selectedTab = 0, scrub = rememberNavBarScrubState(listOf(0, 1, 2, 3), {}, {}), labels = NavTabLabels.AUTO,
+                hasSong = hasSong, onStart = { started = true }, onSelect = { selected = it }, modifier = Modifier.testTag("dock"),
+            )
+        }
+        val dock = compose.onNodeWithTag("dock").getUnclippedBoundsInRoot()
+        val middle = (dock.left + dock.right) / 2
+        assertTrue(compose.onNodeWithText("Two").getUnclippedBoundsInRoot().right <= middle - REFRAIN_CIRCLE / 2)
+        assertTrue(compose.onNodeWithText("Three").getUnclippedBoundsInRoot().left >= middle + REFRAIN_CIRCLE / 2)
+        compose.onNodeWithText("Three").performClick()
+        assertEquals(2, selected)
+        compose.onNodeWithContentDescription("Start playing").assertDoesNotExist()
+        hasSong = false
+        compose.onNodeWithContentDescription("Start playing").performClick()
+        assertTrue(started)
+    }
+
+    @Test fun `an unknown or missing layout is the new one and a chosen one stands`() {
+        assertEquals(HomeLayout.REFRAIN, HomeLayout.fromId(null))
+        assertEquals(HomeLayout.LISTEN, HomeLayout.fromId("listen"))
+        assertEquals(HomeLayout.TILES, HomeLayout.fromId("tiles"))
+    }
+}
