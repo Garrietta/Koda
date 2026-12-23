@@ -85,6 +85,8 @@ import com.ivor.ivormusic.data.MiniSecondLine
 import com.ivor.ivormusic.data.Song
 import com.ivor.ivormusic.ui.player.EditorialPolygonShape
 import com.ivor.ivormusic.ui.player.rememberPlayerHaptics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -94,7 +96,12 @@ fun MiniPlayerContent(
     isPlaying: Boolean,
     isBuffering: Boolean,
     playWhenReady: Boolean,
-    progress: Float,
+    /** Where the song is, in milliseconds, and how long it runs. Flows, so the clock recomposes nothing here. */
+    position: StateFlow<Long>,
+    duration: StateFlow<Long>,
+    playbackSpeed: Float,
+    /** Off while the pill is composed but not on screen: its cover, wave and progress hold still. */
+    moving: Boolean,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
     onClick: () -> Unit,
@@ -118,8 +125,6 @@ fun MiniPlayerContent(
      * A tap on the cover opens the player instead of toggling playback.
      */
     isBubble: Boolean = false,
-    /** The track's length, so the progress can be carried between the once-a-second samples. */
-    durationMs: Long = 0L,
     /** The user's choices for the pill: which buttons, what the cover does, its colours. */
     customization: MiniPlayerCustomization,
     /**
@@ -151,25 +156,32 @@ fun MiniPlayerContent(
     // (see rememberSmoothProgress). Read only through this lambda, inside
     // draw blocks, so sixty updates a second redraw the pill's fill and the
     // cover's outline without recomposing the pill.
-    val smoothProgress = com.ivor.ivormusic.ui.player.rememberSmoothProgress(
-        positionMs = (progress * durationMs).toLong(),
-        durationMs = durationMs,
-        isPlaying = isPlaying
+    val smoothProgress = com.ivor.ivormusic.ui.player.rememberLiveProgress(
+        position = position,
+        duration = duration,
+        isPlaying = isPlaying,
+        speed = playbackSpeed,
+        running = moving,
     )
-    val currentSampled = rememberUpdatedState(progress)
-    val progressNow: () -> Float = {
-        if (durationMs > 0L) smoothProgress.value else currentSampled.value
-    }
+    val progressNow: () -> Float = { smoothProgress.value }
+    val animates = isPlaying && moving
     val kodaHaptics = com.ivor.ivormusic.util.rememberKodaHaptics()
     // The line under the title. Time left only makes sense for the song that
     // is playing; a neighbour peeking in during a swipe shows its artist.
+    // Only this choice reads the clock into the text, so only it pays for it.
+    val secondsLeft = if (customization.secondLine == MiniSecondLine.TIME_LEFT) {
+        val at by position.collectAsState()
+        val length by duration.collectAsState()
+        if (length > 0L) (length - at).coerceAtLeast(0L) / 1000 else null
+    } else {
+        null
+    }
     val secondLineOf: (Song, Boolean) -> String = { song, playing ->
         when (customization.secondLine) {
             MiniSecondLine.ARTIST -> song.artist
             MiniSecondLine.ALBUM -> song.album.ifBlank { song.artist }
-            MiniSecondLine.TIME_LEFT -> if (playing && durationMs > 0L) {
-                val leftSeconds = ((durationMs * (1f - progress.coerceIn(0f, 1f))) / 1000f).toLong()
-                "-%d:%02d".format(leftSeconds / 60, leftSeconds % 60)
+            MiniSecondLine.TIME_LEFT -> if (playing && secondsLeft != null) {
+                "-%d:%02d".format(secondsLeft / 60, secondsLeft % 60)
             } else {
                 song.artist
             }
@@ -217,7 +229,7 @@ fun MiniPlayerContent(
         // Behind everything, clipped by the pill: a Surface stacks its
         // children, so this simply sits under the row.
         if (progressStyle.showsFill) {
-            MiniProgressFill(progress = progressNow, isPlaying = isPlaying, detailAlpha = detailAlpha)
+            MiniProgressFill(progress = progressNow, isPlaying = animates, detailAlpha = detailAlpha)
         }
         Row(
             modifier = Modifier
@@ -283,7 +295,7 @@ fun MiniPlayerContent(
                         // read as a glitch if it scaled with it.
                         MiniPlayingArtwork(
                             song = currentSong,
-                            isPlaying = isPlaying,
+                            isPlaying = animates,
                             progress = progressNow,
                             motion = customization.coverMotion,
                             trackColor = contentColor.copy(alpha = 0.2f),
@@ -539,6 +551,7 @@ private fun MiniProgressFill(progress: () -> Float, isPlaying: Boolean, detailAl
         if (!isPlaying) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (isActive) {
+            delay(MINI_FILL_FRAME_MS)
             withFrameNanos { now ->
                 val seconds = (now - last) / 1_000_000_000f
                 last = now
@@ -584,6 +597,14 @@ private val MINI_FILL_WAVE_AMPLITUDE = 4.dp
 
 /** The height of one wave on the leading edge. */
 private val MINI_FILL_WAVELENGTH = 34.dp
+
+/**
+ * The least time between two steps of the wave and of the cover. They run for
+ * as long as the music does, so they are paced for the eye and not the screen:
+ * at 120 Hz the pill used to be drawn 120 times a second for hours.
+ */
+private const val MINI_FILL_FRAME_MS = 28L
+private const val MINI_COVER_FRAME_MS = 12L
 
 /** How fast the wave travels, in radians a second. */
 private const val MINI_FILL_WAVE_SPEED = 3.2f
@@ -677,6 +698,7 @@ private fun MiniPlayingArtwork(
         if (!isPlaying || motion == MiniCoverMotion.STILL) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (isActive) {
+            delay(MINI_COVER_FRAME_MS)
             withFrameNanos { now ->
                 val seconds = (now - last) / 1_000_000_000f
                 last = now

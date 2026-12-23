@@ -82,6 +82,36 @@ class CarWalkTest {
         delay(2_000)
     }
 
+    /**
+     * A queue left paused, for the app to open on (tools/phone_walk.py): episodes
+     * from an ordinary web server, so that it can play without an account.
+     */
+    @Test fun leaveSomethingToPlay() = runBlocking {
+        com.ivor.ivormusic.data.ThemePreferences(context).apply {
+            setOnboardingCompleted(true)
+            setVideoMode(false)
+        }
+        com.ivor.ivormusic.data.TasteProfileStore(context).setupSeen = true
+        val connected = CompletableDeferred<Boolean>()
+        val browser = withContext(Dispatchers.Main) {
+            lateinit var made: MediaBrowser
+            made = MediaBrowser(context, ComponentName(context, MusicService::class.java), object : MediaBrowser.ConnectionCallback() {
+                override fun onConnected() { connected.complete(true) }
+                override fun onConnectionFailed() { connected.complete(false) }
+            }, null)
+            made.connect()
+            made
+        }
+        assertTrue(withTimeout(20_000) { connected.await() })
+        val controller = MediaController(context, browser.sessionToken)
+        controller.transportControls.playFromMediaId(CarBrowseIds.song(CarBrowseIds.FEED_PREFIX + "news", 0, "podcast:news-1"), null)
+        withTimeout(30_000) { while (controller.playbackState?.state != PlaybackState.STATE_PLAYING) delay(200) }
+        delay(6_000)
+        controller.transportControls.pause()
+        delay(3_000)
+        withContext(Dispatchers.Main) { browser.disconnect() }
+    }
+
     @Test fun walk() = runBlocking {
         val connected = CompletableDeferred<Boolean>()
         val browser = withContext(Dispatchers.Main) {

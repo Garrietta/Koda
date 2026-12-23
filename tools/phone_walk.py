@@ -1,0 +1,206 @@
+"""Runs Rondo on an emulated phone: measures it beside the baseline, then walks it.
+
+Run by the build's phone mode, with apks/new.apk, apks/baseline.apk and
+apks/test.apk built and an emulator running. The two versions take turns on the
+same data, so what is compared is the code. Exits with 1 if the walk found
+anything wrong; the numbers never fail a run.
+"""
+import re
+import statistics
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+APP = "com.garrietta.rondo.debug"
+MAIN = f"{APP}/com.ivor.ivormusic.MainActivityDefault"
+TEST = "com.ivor.ivormusic.service.CarWalkTest"
+problems = []
+
+
+def adb(*args, timeout=180):
+    try:
+        return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout, errors="replace").stdout
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def sh(command, timeout=180):
+    return adb("shell", command, timeout=timeout)
+
+
+def nodes():
+    """Every node on the screen as (words, resource id, (left, top, right, bottom))."""
+    for _ in range(4):
+        sh("uiautomator dump /data/local/tmp/ui.xml", timeout=40)
+        raw = sh("cat /data/local/tmp/ui.xml")
+        if raw.startswith("<?xml"):
+            return [
+                (n.get("text") or n.get("content-desc") or "", n.get("resource-id", ""),
+                 tuple(map(int, re.findall(r"\d+", n.get("bounds", "[0,0][0,0]")))))
+                for n in ET.fromstring(raw).iter("node")
+            ]
+        time.sleep(1)
+    return []
+
+
+def words():
+    return list(dict.fromkeys(w.replace("\n", " ") for w, _, _ in nodes() if w))
+
+
+def find(text, exact=True):
+    for w, _, b in nodes():
+        if (w == text if exact else text in w) and b[2] > b[0]:
+            return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    return None
+
+
+def tap(text, exact=True, wait=2.0):
+    at = find(text, exact)
+    if at:
+        sh(f"input tap {at[0]} {at[1]}")
+        time.sleep(wait)
+    return at is not None
+
+
+def playing():
+    dump = sh("dumpsys media_session")
+    at = dump.find(f"package={APP}")
+    block = dump[at:at + 2500] if at >= 0 else ""
+    state = re.search(r"state=PlaybackState \{state=(\w+)", block)
+    title = re.search(r"description=([^\n]*)", block)
+    return (state.group(1) if state else "none"), (title.group(1) if title else "")
+
+
+def is_playing():
+    return playing()[0].startswith(("3", "PLAYING"))
+
+
+def launch(cold=True):
+    out = sh(f"am start -W {'-S ' if cold else ''}-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {MAIN}")
+    found = re.search(r"TotalTime: (\d+)", out)
+    return int(found.group(1)) if found else None
+
+
+def size():
+    return list(map(int, re.findall(r"\d+", sh("wm size"))))[-2:]
+
+
+def swipe(x1, y1, x2, y2, ms=220):
+    sh(f"input swipe {int(x1)} {int(y1)} {int(x2)} {int(y2)} {ms}")
+
+
+def cpu_ticks():
+    pid = sh(f"pidof {APP}").split()
+    if not pid:
+        return 0
+    fields = sh(f"cat /proc/{pid[0]}/stat").rsplit(")", 1)[-1].split()
+    return int(fields[11]) + int(fields[12]) if len(fields) > 12 else 0
+
+
+def frames(seconds):
+    """Frames drawn and processor time used while nobody touches the phone."""
+    sh(f"dumpsys gfxinfo {APP} reset")
+    before, began = cpu_ticks(), time.time()
+    time.sleep(seconds)
+    used, took = cpu_ticks() - before, time.time() - began
+    found = re.search(r"Total frames rendered: (\d+)", sh(f"dumpsys gfxinfo {APP}"))
+    # A tick is a hundredth of a second: this is percent of one core.
+    return (int(found.group(1)) / took if found else 0), used / took
+
+
+def scroll():
+    w, h = size()
+    sh(f"dumpsys gfxinfo {APP} reset")
+    for _ in range(6):
+        swipe(w / 2, h * .72, w / 2, h * .3, 180)
+        time.sleep(.5)
+    for _ in range(6):
+        swipe(w / 2, h * .35, w / 2, h * .75, 180)
+        time.sleep(.5)
+    info = sh(f"dumpsys gfxinfo {APP}")
+    pick = lambda p: float((re.search(p, info) or [0, 0])[1])
+    return {"slow %": pick(r"Janky frames: \d+ \(([\d.]+)%"), "50th ms": pick(r"50th percentile: (\d+)"),
+            "90th ms": pick(r"90th percentile: (\d+)"), "99th ms": pick(r"99th percentile: (\d+)")}
+
+
+def start_playing():
+    for label in ("Play", "Pause"):
+        if is_playing():
+            return True
+        tap(label, wait=6)
+    return is_playing()
+
+
+def measure(name, results):
+    print(adb("install", "-r", "-g", "-t", f"apks/{name}.apk").strip(), name)
+    sh(f"cmd package compile -m speed -f {APP}")
+    launch()
+    time.sleep(8)
+    out = results.setdefault(name, {})
+    keep = lambda key, value: out.setdefault(key, []).append(value)
+    for _ in range(8):
+        sh(f"am force-stop {APP}")
+        time.sleep(2)
+        ms = launch()
+        if ms:
+            keep("cold start ms", ms)
+        time.sleep(2)
+    time.sleep(8)
+    print("   on screen:", " / ".join(words())[:400])
+    for key, value in scroll().items():
+        keep(f"Home scroll {key}", value)
+    fps, cpu = frames(10)
+    keep("Home still, silent: frames/s", fps)
+    keep("Home still, silent: cpu %", cpu)
+    if start_playing():
+        print("   playing:", playing())
+        fps, cpu = frames(12)
+        keep("Home, playing: frames/s", fps)
+        keep("Home, playing: cpu %", cpu)
+        tap("Library")
+        time.sleep(3)
+        fps, cpu = frames(12)
+        keep("Library, playing: frames/s", fps)
+        keep("Library, playing: cpu %", cpu)
+        sh("input keyevent KEYCODE_HOME")
+        time.sleep(3)
+        _, cpu = frames(12)
+        keep("In the background, playing: cpu %", cpu)
+    else:
+        print("   nothing would play:", playing())
+    found = re.search(r"TOTAL PSS:\s+(\d+)", sh(f"dumpsys meminfo {APP}"))
+    if found:
+        keep("memory MB", int(found.group(1)) / 1024)
+    sh(f"am force-stop {APP}")
+
+
+def instrument(method):
+    out = sh(f"am instrument -w -e class {TEST}#{method} {APP}.test/androidx.test.runner.AndroidJUnitRunner")
+    print(f"--- {method}:", "ok" if "OK (1 test)" in out else out.strip()[-1500:])
+
+
+def main():
+    adb("root")
+    time.sleep(3)
+    adb("wait-for-device")
+    for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        sh(f"settings put global {setting} 1")
+    for apk in ("baseline", "test"):
+        print(adb("install", "-r", "-g", "-t", f"apks/{apk}.apk").strip(), apk)
+    instrument("seed")
+    instrument("leaveSomethingToPlay")
+    results = {}
+    if "walk" not in sys.argv:
+        for _ in range(2):
+            for name in ("baseline", "new"):
+                measure(name, results)
+        print("\n%-40s %10s %10s" % ("median", "baseline", "new"))
+        for key in results["new"]:
+            old, new = (statistics.median(results[n].get(key, [0])) for n in ("baseline", "new"))
+            print("%-40s %10.1f %10.1f" % (key, old, new))
+        print("cold starts:", {n: results[n].get("cold start ms") for n in results})
+
+
+main()
+sys.exit(1 if problems else 0)

@@ -34,11 +34,18 @@ data class VideoHomeConfiguration(
 }
 
 /**
- * Manages app preferences (theme, local songs toggle, etc.).
+ * Every app setting, live: one object for the process, asked for as
+ * `ThemePreferences(context)`.
+ *
+ * [judgement December 2026] That call used to build a new object each time, at
+ * some eighty call sites, a good part of them inside composition. Each one read
+ * 102 settings, held 102 flows and answered every change with a listener of its
+ * own, for a value that is the same everywhere. The spelling is kept and hands
+ * out the one that exists, so a screen may ask as often as it likes.
  */
-class ThemePreferences(context: Context) {
+class ThemePreferences private constructor(context: Context) {
 
-    private val appContext: Context = context.applicationContext
+    private val appContext: Context = context.applicationContext ?: context
 
     private val prefs: SharedPreferences = context.getSharedPreferences(
         PREFS_NAME, Context.MODE_PRIVATE
@@ -575,6 +582,18 @@ class ThemePreferences(context: Context) {
     }
 
     companion object {
+        @Volatile
+        private var shared: ThemePreferences? = null
+
+        operator fun invoke(context: Context): ThemePreferences {
+            // The application is compared, not assumed: tests run several in one process.
+            val app = context.applicationContext ?: context
+            shared?.let { if (it.appContext === app) return it }
+            return synchronized(this) {
+                shared?.takeIf { it.appContext === app } ?: ThemePreferences(app).also { shared = it }
+            }
+        }
+
         private const val KEY_LYRICS_PROVIDER_ORDER = "lyrics_provider_order"
         private const val KEY_LYRICS_DISABLED_PROVIDERS = "lyrics_disabled_providers"
         private const val KEY_LYRICS_REMOTE_ENABLED = "lyrics_remote_enabled"

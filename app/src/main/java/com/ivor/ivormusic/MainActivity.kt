@@ -200,52 +200,21 @@ class MainActivity : ComponentActivity() {
             val amoledTheme by themeViewModel.amoledTheme.collectAsState()
             val colorPalette by themeViewModel.colorPalette.collectAsState()
             val paletteStyle by themeViewModel.paletteStyle.collectAsState()
-            val appIcon by themeViewModel.appIcon.collectAsState()
             val loadLocalSongs by themeViewModel.loadLocalSongs.collectAsState()
             val ambientBackground by themeViewModel.ambientBackground.collectAsState()
-            val motionArtwork by themeViewModel.motionArtwork.collectAsState()
-            val motionArtworkWifiOnly by themeViewModel.motionArtworkWifiOnly.collectAsState()
-            val motionArtworkQuality by themeViewModel.motionArtworkQuality.collectAsState()
-            val waveformSeekBar by themeViewModel.waveformSeekBar.collectAsState()
             val playerArtworkColors by themeViewModel.playerArtworkColors.collectAsState()
             val videoMode by themeViewModel.videoMode.collectAsState()
             val homeModeToggleEnabled by themeViewModel.homeModeToggleEnabled.collectAsState()
             val videoHomeConfiguration by themeViewModel.videoHomeConfiguration.collectAsState()
             val playerStyle by themeViewModel.playerStyle.collectAsState()
-            val saveVideoHistory by themeViewModel.saveVideoHistory.collectAsState()
-            val saveMusicHistory by themeViewModel.saveMusicHistory.collectAsState()
-            val liveDownloadUpdates by themeViewModel.liveDownloadUpdates.collectAsState()
-            val livePlaybackUpdates by themeViewModel.livePlaybackUpdates.collectAsState()
             val timedCommentsEnabled by themeViewModel.timedCommentsEnabled.collectAsState()
-            val showRecentSearches by themeViewModel.showRecentSearches.collectAsState()
             val showRelatedVideos by themeViewModel.showRelatedVideos.collectAsState()
             val inlinePreviews by themeViewModel.inlinePreviews.collectAsState()
             val compactVideoHome by themeViewModel.compactVideoHome.collectAsState()
-            val playlistSwipeEnabled by themeViewModel.playlistSwipeEnabled.collectAsState()
-            val playlistSwipeStartAction by themeViewModel.playlistSwipeStartAction.collectAsState()
-            val playlistSwipeEndAction by themeViewModel.playlistSwipeEndAction.collectAsState()
             val shortsEnabled by themeViewModel.shortsEnabled.collectAsState()
-            val shortsHardBlock by themeViewModel.shortsHardBlock.collectAsState()
-            val returnDislike by themeViewModel.returnDislike.collectAsState()
-            val contentRegion by themeViewModel.contentRegion.collectAsState()
             val shortsHiddenActions by themeViewModel.shortsHiddenActions.collectAsState()
-            val videoQualityWifi by themeViewModel.videoQualityWifi.collectAsState()
-            val videoQualityMobile by themeViewModel.videoQualityMobile.collectAsState()
-            val preferHdr by themeViewModel.preferHdr.collectAsState()
-            val frameInterpolation by themeViewModel.frameInterpolation.collectAsState()
-            val frameInterpolationMaxFps by themeViewModel.frameInterpolationMaxFps.collectAsState()
-            val musicQualityWifi by themeViewModel.musicQualityWifi.collectAsState()
-            val musicQualityMobile by themeViewModel.musicQualityMobile.collectAsState()
             val spotlightHome by themeViewModel.spotlightHome.collectAsState()
             val uiScale by themeViewModel.uiScale.collectAsState()
-            val lyricsConfiguration by themeViewModel.lyricsConfiguration.collectAsState()
-            val sponsorBlockEnabled by themeViewModel.sponsorBlockEnabled.collectAsState()
-            val sponsorBlockActions by themeViewModel.sponsorBlockActions.collectAsState()
-            val sponsorBlockShowOnSeekBar by
-                themeViewModel.sponsorBlockShowOnSeekBar.collectAsState()
-            val sponsorBlockNotice by themeViewModel.sponsorBlockNotice.collectAsState()
-            val sponsorBlockMinDurationMs by
-                themeViewModel.sponsorBlockMinDurationMs.collectAsState()
             val nonExpressiveNavigationBar by
                 themeViewModel.nonExpressiveNavigationBar.collectAsState()
             val rotateWithDevice by themeViewModel.rotateWithDevice.collectAsState()
@@ -257,34 +226,12 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(rotateWithDevice, smallestWidthDp) {
                 com.ivor.ivormusic.ui.theme.AppOrientation.apply(this@MainActivity)
             }
-            val subscriptionSource by themeViewModel.subscriptionSource.collectAsState()
-            val subscribeTarget by themeViewModel.subscribeTarget.collectAsState()
-            val fastSubscriptionFeed by themeViewModel.fastSubscriptionFeed.collectAsState()
-            val subscriptionRefresh by themeViewModel.subscriptionRefresh.collectAsState()
             val excludedFolders by themeViewModel.excludedFolders.collectAsState()
-            val oemFixEnabled by themeViewModel.oemFixEnabled.collectAsState()
             val manualScanEnabled by themeViewModel.manualScanEnabled.collectAsState()
-            val privateDownloadsEnabled by
-                themeViewModel.privateDownloadsEnabled.collectAsState()
             val onboardingCompleted by themeViewModel.onboardingCompleted.collectAsState()
             val localOnlyMode by themeViewModel.localOnlyMode.collectAsState()
             
-            val cacheEnabled by themeViewModel.cacheEnabled.collectAsState()
-            val videoCacheEnabled by themeViewModel.videoCacheEnabled.collectAsState()
-            val shortsCacheEnabled by themeViewModel.shortsCacheEnabled.collectAsState()
-            val playbackPreloadEnabled by themeViewModel.playbackPreloadEnabled.collectAsState()
-            val maxCacheSizeMb by themeViewModel.maxCacheSizeMb.collectAsState()
-            val currentCacheSize by themeViewModel.currentCacheSizeBytes.collectAsState()
-            val autoLoadQueue by themeViewModel.autoLoadQueue.collectAsState()
             val crossfadeEnabled by themeViewModel.crossfadeEnabled.collectAsState()
-            val crossfadeAuto by themeViewModel.crossfadeAuto.collectAsState()
-            val crossfadeDurationMs by themeViewModel.crossfadeDurationMs.collectAsState()
-            val normalizeVolume by themeViewModel.normalizeVolume.collectAsState()
-            val discordPresence by themeViewModel.discordPresence.collectAsState()
-            val rememberVideoBrightness by themeViewModel.rememberVideoBrightness.collectAsState()
-            val pipButtons by themeViewModel.pipButtons.collectAsState()
-            val hapticsLevel by themeViewModel.hapticsLevel.collectAsState()
-            val uploadNotificationsEnabled by themeViewModel.uploadNotificationsEnabled.collectAsState()
             
             val isSystemDark = isSystemInDarkTheme()
             val isDarkTheme = remember(themeMode, isSystemDark) {
@@ -367,6 +314,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     MusicApp(
+                        themeViewModel = themeViewModel,
                         pendingSharedLink = pendingSharedLink,
                         pendingExternalVideo = pendingExternalVideo,
                         pendingExternalAudio = pendingExternalAudio,
@@ -376,12 +324,10 @@ class MainActivity : ComponentActivity() {
                         currentThemeMode = themeMode,
                         onThemeModeChange = { themeViewModel.setThemeMode(it) },
                         amoledTheme = amoledTheme,
-                        onAmoledThemeToggle = { themeViewModel.setAmoledTheme(it) },
                         colorPalette = colorPalette,
                         onColorPaletteChange = { themeViewModel.setColorPalette(it) },
                         paletteStyle = paletteStyle,
                         onPaletteStyleChange = { themeViewModel.setPaletteStyle(it) },
-                        appIcon = appIcon,
                         isDarkMode = isDarkTheme, // Derived for compatibility
                         onThemeToggle = { isDark ->
                             themeViewModel.setThemeMode(if (isDark) ThemeMode.DARK else ThemeMode.LIGHT)
@@ -391,175 +337,31 @@ class MainActivity : ComponentActivity() {
                         ambientBackground = ambientBackground,
                         onAmbientBackgroundToggle = { themeViewModel.setAmbientBackground(it) },
                         playerArtworkColors = playerArtworkColors,
-                        onPlayerArtworkColorsToggle = { themeViewModel.setPlayerArtworkColors(it) },
-                        motionArtwork = motionArtwork,
-                        onMotionArtworkToggle = themeViewModel::setMotionArtwork,
-                        motionArtworkWifiOnly = motionArtworkWifiOnly,
-                        onMotionArtworkWifiOnlyToggle = themeViewModel::setMotionArtworkWifiOnly,
-                        motionArtworkQuality = motionArtworkQuality,
-                        onMotionArtworkQualityChange = themeViewModel::setMotionArtworkQuality,
-                        waveformSeekBar = waveformSeekBar,
-                        onWaveformSeekBarToggle = themeViewModel::setWaveformSeekBar,
                         videoMode = videoMode,
                         onVideoModeToggle = { themeViewModel.setVideoMode(it) },
                         homeModeToggleEnabled = homeModeToggleEnabled,
                         onHomeModeToggleEnabledChange = { themeViewModel.setHomeModeToggleEnabled(it) },
                         videoHomeConfiguration = videoHomeConfiguration,
-                        onVideoRecommendationsEnabledChange = {
-                            themeViewModel.setVideoRecommendationsEnabled(it)
-                        },
-                        onVideoHomeDestinationVisibleChange = { destination, visible ->
-                            themeViewModel.setVideoHomeDestinationVisible(destination, visible)
-                        },
-                        onMoveVideoHomeDestination = { destination, delta ->
-                            themeViewModel.moveVideoHomeDestination(destination, delta)
-                        },
                         spotlightHome = spotlightHome,
-                        uiScale = uiScale,
-                        onUiScaleChange = { themeViewModel.setUiScale(it) },
-                        lyricsConfiguration = lyricsConfiguration,
-                        onLyricsConfigurationChange = themeViewModel::setLyricsConfiguration,
-                        sponsorBlockEnabled = sponsorBlockEnabled,
-                        onSponsorBlockEnabledToggle = { themeViewModel.setSponsorBlockEnabled(it) },
-                        sponsorBlockActions = sponsorBlockActions,
-                        onSponsorBlockActionChange = { category, action ->
-                            themeViewModel.setSponsorBlockAction(category, action)
-                        },
-                        onResetSponsorBlockActions = { themeViewModel.resetSponsorBlockActions() },
-                        sponsorBlockShowOnSeekBar = sponsorBlockShowOnSeekBar,
-                        onSponsorBlockShowOnSeekBarToggle = {
-                            themeViewModel.setSponsorBlockShowOnSeekBar(it)
-                        },
-                        sponsorBlockNotice = sponsorBlockNotice,
-                        onSponsorBlockNoticeToggle = { themeViewModel.setSponsorBlockNotice(it) },
-                        sponsorBlockMinDurationMs = sponsorBlockMinDurationMs,
-                        onSponsorBlockMinDurationChange = {
-                            themeViewModel.setSponsorBlockMinDurationMs(it)
-                        },
                         onSpotlightHomeToggle = { themeViewModel.setSpotlightHome(it) },
                         nonExpressiveNavigationBar = nonExpressiveNavigationBar,
-                        onNonExpressiveNavigationBarToggle = {
-                            themeViewModel.setNonExpressiveNavigationBar(it)
-                        },
-                        rotateWithDevice = rotateWithDevice,
-                        onRotateWithDeviceToggle = themeViewModel::setRotateWithDevice,
                         playerStyle = playerStyle,
                         onPlayerStyleChange = { themeViewModel.setPlayerStyle(it) },
-                        saveVideoHistory = saveVideoHistory,
-                        onSaveVideoHistoryToggle = { themeViewModel.setSaveVideoHistory(it) },
-                        saveMusicHistory = saveMusicHistory,
-                        onSaveMusicHistoryToggle = { themeViewModel.setSaveMusicHistory(it) },
-                        liveDownloadUpdates = liveDownloadUpdates,
-                        onLiveDownloadUpdatesToggle = { themeViewModel.setLiveDownloadUpdates(it) },
-                        livePlaybackUpdates = livePlaybackUpdates,
-                        onLivePlaybackUpdatesToggle = { themeViewModel.setLivePlaybackUpdates(it) },
                         timedCommentsEnabled = timedCommentsEnabled,
-                        onTimedCommentsToggle = { themeViewModel.setTimedCommentsEnabled(it) },
-                        showRecentSearches = showRecentSearches,
-                        onShowRecentSearchesToggle = { themeViewModel.setShowRecentSearches(it) },
                         showRelatedVideos = showRelatedVideos,
-                        onShowRelatedVideosToggle = { themeViewModel.setShowRelatedVideos(it) },
                         inlinePreviews = inlinePreviews,
-                        onInlinePreviewsToggle = { themeViewModel.setInlinePreviews(it) },
                         compactVideoHome = compactVideoHome,
-                        onCompactVideoHomeToggle = { themeViewModel.setCompactVideoHome(it) },
-                        playlistSwipeEnabled = playlistSwipeEnabled,
-                        onPlaylistSwipeEnabledToggle = { themeViewModel.setPlaylistSwipeEnabled(it) },
-                        playlistSwipeStartAction = playlistSwipeStartAction,
-                        onPlaylistSwipeStartActionChange = { themeViewModel.setPlaylistSwipeStartAction(it) },
-                        playlistSwipeEndAction = playlistSwipeEndAction,
-                        onPlaylistSwipeEndActionChange = { themeViewModel.setPlaylistSwipeEndAction(it) },
                         shortsEnabled = shortsEnabled,
                         onShortsEnabledToggle = { themeViewModel.setShortsEnabled(it) },
-                        shortsHardBlock = shortsHardBlock,
-                        onShortsHardBlockToggle = { themeViewModel.setShortsHardBlock(it) },
-                        returnDislike = returnDislike,
-                        onReturnDislikeToggle = { themeViewModel.setReturnDislike(it) },
-                        contentRegion = contentRegion,
-                        onContentRegionChange = { themeViewModel.setContentRegion(it) },
                         shortsHiddenActions = shortsHiddenActions,
-                        onShortsHiddenActionsChange = { themeViewModel.setShortsHiddenActions(it) },
-                        videoQualityWifi = videoQualityWifi,
-                        onVideoQualityWifiChange = { themeViewModel.setVideoQualityWifi(it) },
-                        videoQualityMobile = videoQualityMobile,
-                        onVideoQualityMobileChange = { themeViewModel.setVideoQualityMobile(it) },
-                        preferHdr = preferHdr,
-                        onPreferHdrToggle = { themeViewModel.setPreferHdr(it) },
-                        frameInterpolation = frameInterpolation,
-                        onFrameInterpolationToggle = { themeViewModel.setFrameInterpolation(it) },
-                        frameInterpolationMaxFps = frameInterpolationMaxFps,
-                        onFrameInterpolationMaxFpsChange = { themeViewModel.setFrameInterpolationMaxFps(it) },
-                        musicQualityWifi = musicQualityWifi,
-                        onMusicQualityWifiChange = { themeViewModel.setMusicQualityWifi(it) },
-                        musicQualityMobile = musicQualityMobile,
-                        onMusicQualityMobileChange = { themeViewModel.setMusicQualityMobile(it) },
-                        subscriptionSource = subscriptionSource,
-                        onSubscriptionSourceChange = { themeViewModel.setSubscriptionSource(it) },
-                        subscribeTarget = subscribeTarget,
-                        onSubscribeTargetChange = { themeViewModel.setSubscribeTarget(it) },
-                        fastSubscriptionFeed = fastSubscriptionFeed,
-                        onFastSubscriptionFeedToggle = { themeViewModel.setFastSubscriptionFeed(it) },
-                        subscriptionRefresh = subscriptionRefresh,
-                        onSubscriptionRefreshChange = { themeViewModel.setSubscriptionRefresh(it) },
                         excludedFolders = excludedFolders,
-                        onAddExcludedFolder = { themeViewModel.addExcludedFolder(it) },
-                        onRemoveExcludedFolder = { themeViewModel.removeExcludedFolder(it) },
-                        oemFixEnabled = oemFixEnabled,
-                        onOemFixEnabledToggle = { themeViewModel.setOemFixEnabled(it) },
-                        manualScanEnabled = manualScanEnabled,
-                        onManualScanEnabledToggle = { themeViewModel.setManualScanEnabled(it) },
-                        privateDownloadsEnabled = privateDownloadsEnabled,
-                        onPrivateDownloadsEnabledToggle = {
-                            themeViewModel.setPrivateDownloadsEnabled(it)
-                        },
-                        cacheEnabled = cacheEnabled,
-                        onCacheEnabledToggle = { themeViewModel.setCacheEnabled(it) },
-                        videoCacheEnabled = videoCacheEnabled,
-                        onVideoCacheEnabledToggle = { themeViewModel.setVideoCacheEnabled(it) },
-                        shortsCacheEnabled = shortsCacheEnabled,
-                        onShortsCacheEnabledToggle = { themeViewModel.setShortsCacheEnabled(it) },
-                        playbackPreloadEnabled = playbackPreloadEnabled,
-                        onPlaybackPreloadEnabledToggle = { themeViewModel.setPlaybackPreloadEnabled(it) },
-                        maxCacheSizeMb = maxCacheSizeMb,
-                        onMaxCacheSizeMbChange = { themeViewModel.setMaxCacheSizeMb(it) },
-                        currentCacheSize = currentCacheSize,
-                        onClearCacheClick = { themeViewModel.clearCacheAction() },
-                        onClearVideoCacheClick = {
-                            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                com.ivor.ivormusic.data.CacheManager.clearVideoCache(shorts = false)
-                            }
-                        },
-                        onClearShortsCacheClick = {
-                            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                com.ivor.ivormusic.data.CacheManager.clearVideoCache(shorts = true)
-                            }
-                        },
-                        autoLoadQueue = autoLoadQueue,
-                        onAutoLoadQueueToggle = { themeViewModel.setAutoLoadQueue(it) },
                         crossfadeEnabled = crossfadeEnabled,
                         onCrossfadeEnabledToggle = { themeViewModel.setCrossfadeEnabled(it) },
-                        crossfadeAuto = crossfadeAuto,
-                        onCrossfadeAutoChange = { themeViewModel.setCrossfadeAuto(it) },
-                        crossfadeDurationMs = crossfadeDurationMs,
-                        onCrossfadeDurationChange = { themeViewModel.setCrossfadeDuration(it) },
-                        normalizeVolume = normalizeVolume,
-                        onNormalizeVolumeToggle = { themeViewModel.setNormalizeVolume(it) },
-                        discordPresence = discordPresence,
-                        onDiscordPresenceToggle = { themeViewModel.setDiscordPresence(it) },
-                        rememberVideoBrightness = rememberVideoBrightness,
-                        onRememberVideoBrightnessToggle =
-                            { themeViewModel.setRememberVideoBrightness(it) },
-                        pipButtons = pipButtons,
-                        onPipButtonsChange = { themeViewModel.setPipButtons(it) },
-                        hapticsLevel = hapticsLevel,
-                        onHapticsLevelChange = { themeViewModel.setHapticsLevel(it) },
-                        uploadNotificationsEnabled = uploadNotificationsEnabled,
-                        onUploadNotificationsToggle =
-                            { themeViewModel.setUploadNotificationsEnabled(it) },
+                        manualScanEnabled = manualScanEnabled,
+                        onManualScanEnabledToggle = { themeViewModel.setManualScanEnabled(it) },
                         onboardingCompleted = onboardingCompleted,
                         onOnboardingCompleted = { themeViewModel.setOnboardingCompleted(it) },
-                        localOnlyMode = localOnlyMode,
-                        onLocalOnlyModeToggle = { themeViewModel.setLocalOnlyMode(it) }
+                        localOnlyMode = localOnlyMode
                     )
                 }
                 }
@@ -772,6 +574,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MusicApp(
+    themeViewModel: ThemeViewModel,
     pendingSharedLink: PendingSharedLink?,
     /** A video file handed in by another app, waiting to be played. */
     pendingExternalVideo: PendingExternalVideo?,
@@ -789,12 +592,10 @@ fun MusicApp(
     currentThemeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     amoledTheme: Boolean,
-    onAmoledThemeToggle: (Boolean) -> Unit,
     colorPalette: String,
     onColorPaletteChange: (String) -> Unit,
     paletteStyle: PaletteStyle,
     onPaletteStyleChange: (PaletteStyle) -> Unit,
-    appIcon: String = com.ivor.ivormusic.data.ThemePreferences.DEFAULT_APP_ICON,
     isDarkMode: Boolean,
     onThemeToggle: (Boolean) -> Unit,
     loadLocalSongs: Boolean,
@@ -802,152 +603,31 @@ fun MusicApp(
     ambientBackground: Boolean,
     onAmbientBackgroundToggle: (Boolean) -> Unit,
     playerArtworkColors: Boolean,
-    onPlayerArtworkColorsToggle: (Boolean) -> Unit,
-    motionArtwork: Boolean,
-    onMotionArtworkToggle: (Boolean) -> Unit,
-    motionArtworkWifiOnly: Boolean,
-    onMotionArtworkWifiOnlyToggle: (Boolean) -> Unit,
-    motionArtworkQuality: MotionArtworkQuality,
-    onMotionArtworkQualityChange: (MotionArtworkQuality) -> Unit,
-    waveformSeekBar: Boolean,
-    onWaveformSeekBarToggle: (Boolean) -> Unit,
     videoMode: Boolean,
     onVideoModeToggle: (Boolean) -> Unit,
     homeModeToggleEnabled: Boolean,
     onHomeModeToggleEnabledChange: (Boolean) -> Unit,
     videoHomeConfiguration: com.ivor.ivormusic.data.VideoHomeConfiguration,
-    onVideoRecommendationsEnabledChange: (Boolean) -> Unit,
-    onVideoHomeDestinationVisibleChange: (
-        com.ivor.ivormusic.data.VideoHomeDestination,
-        Boolean,
-    ) -> Unit,
-    onMoveVideoHomeDestination: (com.ivor.ivormusic.data.VideoHomeDestination, Int) -> Unit,
     spotlightHome: Boolean,
-    uiScale: Float,
-    onUiScaleChange: (Float) -> Unit,
-    lyricsConfiguration: com.ivor.ivormusic.data.LyricsConfiguration,
-    onLyricsConfigurationChange: (com.ivor.ivormusic.data.LyricsConfiguration) -> Unit,
-    sponsorBlockEnabled: Boolean,
-    onSponsorBlockEnabledToggle: (Boolean) -> Unit,
-    sponsorBlockActions: Map<com.ivor.ivormusic.data.SponsorCategory, com.ivor.ivormusic.data.SegmentAction>,
-    onSponsorBlockActionChange: (com.ivor.ivormusic.data.SponsorCategory, com.ivor.ivormusic.data.SegmentAction) -> Unit,
-    onResetSponsorBlockActions: () -> Unit,
-    sponsorBlockShowOnSeekBar: Boolean,
-    onSponsorBlockShowOnSeekBarToggle: (Boolean) -> Unit,
-    sponsorBlockNotice: Boolean,
-    onSponsorBlockNoticeToggle: (Boolean) -> Unit,
-    sponsorBlockMinDurationMs: Long,
-    onSponsorBlockMinDurationChange: (Long) -> Unit,
     onSpotlightHomeToggle: (Boolean) -> Unit,
     nonExpressiveNavigationBar: Boolean,
-    onNonExpressiveNavigationBarToggle: (Boolean) -> Unit,
-    rotateWithDevice: Boolean,
-    onRotateWithDeviceToggle: (Boolean) -> Unit,
     playerStyle: PlayerStyle,
     onPlayerStyleChange: (PlayerStyle) -> Unit,
-    saveVideoHistory: Boolean,
-    onSaveVideoHistoryToggle: (Boolean) -> Unit,
-    saveMusicHistory: Boolean,
-    onSaveMusicHistoryToggle: (Boolean) -> Unit,
-    liveDownloadUpdates: Boolean,
-    onLiveDownloadUpdatesToggle: (Boolean) -> Unit,
-    livePlaybackUpdates: Boolean,
-    onLivePlaybackUpdatesToggle: (Boolean) -> Unit,
     timedCommentsEnabled: Boolean,
-    onTimedCommentsToggle: (Boolean) -> Unit,
-    showRecentSearches: Boolean,
-    onShowRecentSearchesToggle: (Boolean) -> Unit,
     showRelatedVideos: Boolean,
-    onShowRelatedVideosToggle: (Boolean) -> Unit,
     inlinePreviews: Boolean,
-    onInlinePreviewsToggle: (Boolean) -> Unit,
     compactVideoHome: Boolean,
-    onCompactVideoHomeToggle: (Boolean) -> Unit,
-    playlistSwipeEnabled: Boolean,
-    onPlaylistSwipeEnabledToggle: (Boolean) -> Unit,
-    playlistSwipeStartAction: String,
-    onPlaylistSwipeStartActionChange: (String) -> Unit,
-    playlistSwipeEndAction: String,
-    onPlaylistSwipeEndActionChange: (String) -> Unit,
     shortsEnabled: Boolean,
     onShortsEnabledToggle: (Boolean) -> Unit,
-    shortsHardBlock: Boolean,
-    onShortsHardBlockToggle: (Boolean) -> Unit,
-    returnDislike: Boolean,
-    onReturnDislikeToggle: (Boolean) -> Unit,
-    contentRegion: String,
-    onContentRegionChange: (String) -> Unit,
     shortsHiddenActions: Set<String>,
-    onShortsHiddenActionsChange: (Set<String>) -> Unit,
-    videoQualityWifi: String,
-    onVideoQualityWifiChange: (String) -> Unit,
-    videoQualityMobile: String,
-    onVideoQualityMobileChange: (String) -> Unit,
-    preferHdr: Boolean,
-    onPreferHdrToggle: (Boolean) -> Unit,
-    frameInterpolation: Boolean,
-    onFrameInterpolationToggle: (Boolean) -> Unit,
-    frameInterpolationMaxFps: Int,
-    onFrameInterpolationMaxFpsChange: (Int) -> Unit,
-    musicQualityWifi: String,
-    onMusicQualityWifiChange: (String) -> Unit,
-    musicQualityMobile: String,
-    onMusicQualityMobileChange: (String) -> Unit,
-    subscriptionSource: String,
-    onSubscriptionSourceChange: (String) -> Unit,
-    subscribeTarget: String,
-    onSubscribeTargetChange: (String) -> Unit,
-    fastSubscriptionFeed: Boolean,
-    onFastSubscriptionFeedToggle: (Boolean) -> Unit,
-    subscriptionRefresh: Int,
-    onSubscriptionRefreshChange: (Int) -> Unit,
     excludedFolders: Set<String>,
-    onAddExcludedFolder: (String) -> Unit,
-    onRemoveExcludedFolder: (String) -> Unit,
-    cacheEnabled: Boolean,
-    onCacheEnabledToggle: (Boolean) -> Unit,
-    videoCacheEnabled: Boolean,
-    onVideoCacheEnabledToggle: (Boolean) -> Unit,
-    shortsCacheEnabled: Boolean,
-    onShortsCacheEnabledToggle: (Boolean) -> Unit,
-    playbackPreloadEnabled: Boolean,
-    onPlaybackPreloadEnabledToggle: (Boolean) -> Unit,
-    maxCacheSizeMb: Long,
-    onMaxCacheSizeMbChange: (Long) -> Unit,
-    currentCacheSize: Long,
-    onClearCacheClick: () -> Unit,
-    onClearVideoCacheClick: () -> Unit,
-    onClearShortsCacheClick: () -> Unit,
-    autoLoadQueue: Boolean,
-    onAutoLoadQueueToggle: (Boolean) -> Unit,
     crossfadeEnabled: Boolean,
     onCrossfadeEnabledToggle: (Boolean) -> Unit,
-    crossfadeAuto: Boolean,
-    onCrossfadeAutoChange: (Boolean) -> Unit,
-    crossfadeDurationMs: Int,
-    onCrossfadeDurationChange: (Int) -> Unit,
-    normalizeVolume: Boolean,
-    onNormalizeVolumeToggle: (Boolean) -> Unit,
-    discordPresence: Boolean,
-    onDiscordPresenceToggle: (Boolean) -> Unit,
-    rememberVideoBrightness: Boolean,
-    onRememberVideoBrightnessToggle: (Boolean) -> Unit,
-    pipButtons: String,
-    onPipButtonsChange: (String) -> Unit,
-    hapticsLevel: String,
-    onHapticsLevelChange: (String) -> Unit,
-    uploadNotificationsEnabled: Boolean,
-    onUploadNotificationsToggle: (Boolean) -> Unit,
-    oemFixEnabled: Boolean,
-    onOemFixEnabledToggle: (Boolean) -> Unit,
     manualScanEnabled: Boolean,
     onManualScanEnabledToggle: (Boolean) -> Unit,
-    privateDownloadsEnabled: Boolean,
-    onPrivateDownloadsEnabledToggle: (Boolean) -> Unit,
     onboardingCompleted: Boolean,
     onOnboardingCompleted: (Boolean) -> Unit,
-    localOnlyMode: Boolean,
-    onLocalOnlyModeToggle: (Boolean) -> Unit
+    localOnlyMode: Boolean
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val navController = rememberNavController()
@@ -1468,7 +1148,8 @@ fun MusicApp(
                 popEnterTransition = { slideInHorizontally(initialOffsetX = { -it / 3 }) + fadeIn() },
                 popExitTransition = { slideOutHorizontally(targetOffsetX = { it }) + fadeOut() }
             ) {
-                com.ivor.ivormusic.ui.settings.SettingsScreen(
+                com.ivor.ivormusic.ui.settings.SettingsRoute(
+                    themeViewModel = themeViewModel,
                     initialPage = try {
                         com.ivor.ivormusic.ui.settings.SettingsPage.valueOf(
                             it.arguments?.getString("initialPage") ?: "HUB"
@@ -1476,175 +1157,21 @@ fun MusicApp(
                     } catch (_: Exception) {
                         com.ivor.ivormusic.ui.settings.SettingsPage.HUB
                     },
-                    currentThemeMode = currentThemeMode,
-                    onThemeModeChange = onThemeModeChange,
-                    amoledTheme = amoledTheme,
-                    onAmoledThemeToggle = onAmoledThemeToggle,
-                    colorPalette = colorPalette,
                     onNavigateToColorPalette = { navController.navigate("color_palette") },
-                    paletteStyle = paletteStyle,
                     onNavigateToSubscriptions = { navController.navigate("subscriptions") },
                     onNavigateToNotInterested = { navController.navigate("not_interested") },
                     onNavigateToTaste = { navController.navigate("taste") },
                     onNavigateToBackup = { navController.navigate("backup") },
                     onNavigateToReportBug = { navController.navigate("report") },
                     onNavigateToTimeLimit = { navController.navigate("app_time_limit") },
-                    loadLocalSongs = loadLocalSongs,
-                    onLoadLocalSongsToggle = onLoadLocalSongsToggle,
-                    ambientBackground = ambientBackground,
-                    onAmbientBackgroundToggle = onAmbientBackgroundToggle,
-                    playerArtworkColors = playerArtworkColors,
-                    onPlayerArtworkColorsToggle = onPlayerArtworkColorsToggle,
-                    motionArtwork = motionArtwork,
-                    onMotionArtworkToggle = onMotionArtworkToggle,
-                    motionArtworkWifiOnly = motionArtworkWifiOnly,
-                    onMotionArtworkWifiOnlyToggle = onMotionArtworkWifiOnlyToggle,
-                    motionArtworkQuality = motionArtworkQuality,
-                    onMotionArtworkQualityChange = onMotionArtworkQualityChange,
-                    waveformSeekBar = waveformSeekBar,
-                    onWaveformSeekBarToggle = onWaveformSeekBarToggle,
-                    videoMode = videoMode,
                     onVideoModeToggle = switchPlaybackMode,
-                    homeModeToggleEnabled = homeModeToggleEnabled,
-                    onHomeModeToggleChange = onHomeModeToggleEnabledChange,
-                    videoHomeConfiguration = videoHomeConfiguration,
-                    onVideoRecommendationsEnabledChange =
-                        onVideoRecommendationsEnabledChange,
-                    onVideoHomeDestinationVisibleChange =
-                        onVideoHomeDestinationVisibleChange,
-                    onMoveVideoHomeDestination = onMoveVideoHomeDestination,
-                    spotlightHome = spotlightHome,
-                    onSpotlightHomeToggle = onSpotlightHomeToggle,
-                    nonExpressiveNavigationBar = nonExpressiveNavigationBar,
-                    onNonExpressiveNavigationBarToggle =
-                        onNonExpressiveNavigationBarToggle,
-                    rotateWithDevice = rotateWithDevice,
-                    onRotateWithDeviceToggle = onRotateWithDeviceToggle,
-                    playerStyle = playerStyle,
-                    onPlayerStyleChange = onPlayerStyleChange,
-                    saveVideoHistory = saveVideoHistory,
-                    onSaveVideoHistoryToggle = onSaveVideoHistoryToggle,
-                    saveMusicHistory = saveMusicHistory,
-                    onSaveMusicHistoryToggle = onSaveMusicHistoryToggle,
-                    liveDownloadUpdates = liveDownloadUpdates,
-                    onLiveDownloadUpdatesToggle = onLiveDownloadUpdatesToggle,
-                    livePlaybackUpdates = livePlaybackUpdates,
-                    onLivePlaybackUpdatesToggle = onLivePlaybackUpdatesToggle,
-                    timedCommentsEnabled = timedCommentsEnabled,
-                    onTimedCommentsToggle = onTimedCommentsToggle,
-                    showRecentSearches = showRecentSearches,
-                    onShowRecentSearchesToggle = onShowRecentSearchesToggle,
-                    showRelatedVideos = showRelatedVideos,
-                    onShowRelatedVideosToggle = onShowRelatedVideosToggle,
-                    inlinePreviews = inlinePreviews,
-                    onInlinePreviewsToggle = onInlinePreviewsToggle,
-                    compactVideoHome = compactVideoHome,
-                    onCompactVideoHomeToggle = onCompactVideoHomeToggle,
-                    playlistSwipeEnabled = playlistSwipeEnabled,
-                    onPlaylistSwipeEnabledToggle = onPlaylistSwipeEnabledToggle,
-                    playlistSwipeStartAction = playlistSwipeStartAction,
-                    onPlaylistSwipeStartActionChange = onPlaylistSwipeStartActionChange,
-                    playlistSwipeEndAction = playlistSwipeEndAction,
-                    onPlaylistSwipeEndActionChange = onPlaylistSwipeEndActionChange,
-                    shortsEnabled = shortsEnabled,
-                    onShortsEnabledToggle = onShortsEnabledToggle,
-                    shortsHardBlock = shortsHardBlock,
-                    onShortsHardBlockToggle = onShortsHardBlockToggle,
-                    returnDislike = returnDislike,
-                    onReturnDislikeToggle = onReturnDislikeToggle,
-                    contentRegion = contentRegion,
-                    onContentRegionChange = onContentRegionChange,
-                    shortsHiddenActions = shortsHiddenActions,
-                    onShortsHiddenActionsChange = onShortsHiddenActionsChange,
-                    videoQualityWifi = videoQualityWifi,
-                    onVideoQualityWifiChange = onVideoQualityWifiChange,
-                    videoQualityMobile = videoQualityMobile,
-                    onVideoQualityMobileChange = onVideoQualityMobileChange,
-                    preferHdr = preferHdr,
-                    onPreferHdrToggle = onPreferHdrToggle,
-                    frameInterpolation = frameInterpolation,
-                    onFrameInterpolationToggle = onFrameInterpolationToggle,
-                    frameInterpolationMaxFps = frameInterpolationMaxFps,
-                    onFrameInterpolationMaxFpsChange = onFrameInterpolationMaxFpsChange,
-                    musicQualityWifi = musicQualityWifi,
-                    onMusicQualityWifiChange = onMusicQualityWifiChange,
-                    musicQualityMobile = musicQualityMobile,
-                    onMusicQualityMobileChange = onMusicQualityMobileChange,
-                    subscriptionSource = subscriptionSource,
-                    onSubscriptionSourceChange = onSubscriptionSourceChange,
-                    subscribeTarget = subscribeTarget,
-                    onSubscribeTargetChange = onSubscribeTargetChange,
-                    fastSubscriptionFeed = fastSubscriptionFeed,
-                    onFastSubscriptionFeedToggle = onFastSubscriptionFeedToggle,
-                    subscriptionRefresh = subscriptionRefresh,
-                    onSubscriptionRefreshChange = onSubscriptionRefreshChange,
-                    excludedFolders = excludedFolders,
-                    onAddExcludedFolder = onAddExcludedFolder,
-                    onRemoveExcludedFolder = onRemoveExcludedFolder,
                     homeViewModel = homeViewModel,
                     onLogoutClick = { 
                         homeViewModel.logout()
                     },
                     onBackClick = { navController.popBackStack() },
-                    cacheEnabled = cacheEnabled,
-                    onCacheEnabledToggle = onCacheEnabledToggle,
-                    videoCacheEnabled = videoCacheEnabled,
-                    onVideoCacheEnabledToggle = onVideoCacheEnabledToggle,
-                    shortsCacheEnabled = shortsCacheEnabled,
-                    onShortsCacheEnabledToggle = onShortsCacheEnabledToggle,
-                    playbackPreloadEnabled = playbackPreloadEnabled,
-                    onPlaybackPreloadEnabledToggle = onPlaybackPreloadEnabledToggle,
-                    maxCacheSizeMb = maxCacheSizeMb,
-                    onMaxCacheSizeMbChange = onMaxCacheSizeMbChange,
-                    currentCacheSize = currentCacheSize,
-                    onClearCacheClick = onClearCacheClick,
-                    onClearVideoCacheClick = onClearVideoCacheClick,
-                    onClearShortsCacheClick = onClearShortsCacheClick,
-                    autoLoadQueue = autoLoadQueue,
-                    onAutoLoadQueueToggle = onAutoLoadQueueToggle,
-                    crossfadeEnabled = crossfadeEnabled,
-                    onCrossfadeEnabledToggle = onCrossfadeEnabledToggle,
-                    crossfadeAuto = crossfadeAuto,
-                    onCrossfadeAutoChange = onCrossfadeAutoChange,
-                    crossfadeDurationMs = crossfadeDurationMs,
-                    onCrossfadeDurationChange = onCrossfadeDurationChange,
-                    normalizeVolume = normalizeVolume,
-                    onNormalizeVolumeToggle = onNormalizeVolumeToggle,
-                    discordPresence = discordPresence,
-                    onDiscordPresenceToggle = onDiscordPresenceToggle,
-                    rememberVideoBrightness = rememberVideoBrightness,
-                    onRememberVideoBrightnessToggle = onRememberVideoBrightnessToggle,
-                    pipButtons = pipButtons,
-                    onPipButtonsChange = onPipButtonsChange,
-                    hapticsLevel = hapticsLevel,
-                    onHapticsLevelChange = onHapticsLevelChange,
-                    uploadNotificationsEnabled = uploadNotificationsEnabled,
-                    onUploadNotificationsToggle = onUploadNotificationsToggle,
-                    oemFixEnabled = oemFixEnabled,
-                    onOemFixEnabledToggle = onOemFixEnabledToggle,
-                    manualScanEnabled = manualScanEnabled,
-                    onManualScanEnabledToggle = onManualScanEnabledToggle,
-                    privateDownloadsEnabled = privateDownloadsEnabled,
-                    onPrivateDownloadsEnabledToggle = onPrivateDownloadsEnabledToggle,
                     onNavigateToUpdate = { navController.navigate("update") },
-                    onNavigateToLicenses = { navController.navigate("licenses") },
-                    localOnlyMode = localOnlyMode,
-                    onLocalOnlyModeToggle = onLocalOnlyModeToggle,
-                    uiScale = uiScale,
-                    onUiScaleChange = onUiScaleChange,
-                    lyricsConfiguration = lyricsConfiguration,
-                    onLyricsConfigurationChange = onLyricsConfigurationChange,
-                    sponsorBlockEnabled = sponsorBlockEnabled,
-                    onSponsorBlockEnabledToggle = onSponsorBlockEnabledToggle,
-                    sponsorBlockActions = sponsorBlockActions,
-                    onSponsorBlockActionChange = onSponsorBlockActionChange,
-                    onResetSponsorBlockActions = onResetSponsorBlockActions,
-                    sponsorBlockShowOnSeekBar = sponsorBlockShowOnSeekBar,
-                    onSponsorBlockShowOnSeekBarToggle = onSponsorBlockShowOnSeekBarToggle,
-                    sponsorBlockNotice = sponsorBlockNotice,
-                    onSponsorBlockNoticeToggle = onSponsorBlockNoticeToggle,
-                    sponsorBlockMinDurationMs = sponsorBlockMinDurationMs,
-                    onSponsorBlockMinDurationChange = onSponsorBlockMinDurationChange
+                    onNavigateToLicenses = { navController.navigate("licenses") }
                 )
             }
             composable(

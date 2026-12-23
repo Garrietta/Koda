@@ -101,8 +101,6 @@ fun ExpandablePlayer(
     isPlaying: Boolean,
     isBuffering: Boolean,
     playWhenReady: Boolean,
-    progress: Float,
-    duration: Long,
     onPlayPauseClick: () -> Unit,
     onNextClick: () -> Unit,
     viewModel: PlayerViewModel,
@@ -176,6 +174,7 @@ fun ExpandablePlayer(
     // that interpolates between samples has to know how fast the clock is
     // running. It changes only when somebody moves the speed slider.
     val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val collapsedHidden by rememberUpdatedState(collapsedHiddenFraction)
     LaunchedEffect(isExpanded) {
         if (!isExpanded) styleWheel.dismiss()
     }
@@ -624,6 +623,9 @@ fun ExpandablePlayer(
                     val miniIsLiked by viewModel.isCurrentSongLiked.collectAsState()
                     val miniShuffleOn by viewModel.shuffleModeEnabled.collectAsState()
                     val miniRepeatMode by viewModel.repeatMode.collectAsState()
+                    // Under Home's own player the pill is laid out as nothing;
+                    // nothing it draws has to keep moving there.
+                    val miniShown by remember { derivedStateOf { collapsedHidden() < 0.99f } }
                     val miniWidthPx = with(density) { collapsedPillWidth.roundToPx() }
                     val miniHeightPx = with(density) { collapsedHeight.roundToPx() }
                     Box(
@@ -664,7 +666,10 @@ fun ExpandablePlayer(
                             isPlaying = isPlaying,
                             isBuffering = isBuffering,
                             playWhenReady = playWhenReady,
-                            progress = progress,
+                            position = viewModel.progress,
+                            duration = viewModel.duration,
+                            playbackSpeed = playbackSpeed,
+                            moving = miniShown,
                             onPlayPauseClick = onPlayPauseClick,
                             onNextClick = onNextClick,
                             onClick = { onExpandChange(true) },

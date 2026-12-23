@@ -8,7 +8,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 
 /**
  * The rate the playing track is advancing at, provided once by the player host.
@@ -103,16 +106,60 @@ internal fun rememberSmoothProgress(
 
         val rate = speed.coerceAtLeast(0f)
         val anchorNanos = withFrameNanos { it }
-        while (isActive) {
-            withFrameNanos { frameNanos ->
-                val elapsedMs = ((frameNanos - anchorNanos) / 1_000_000f * rate)
-                    .coerceIn(0f, MAX_EXTRAPOLATION_MS)
-                fraction.floatValue = ((positionMs + elapsedMs) / length).coerceIn(0f, 1f)
+        advance(anchorNanos, rate) { elapsedMs -> fraction.floatValue = ((positionMs + elapsedMs) / length).coerceIn(0f, 1f) }
+    }
+    return fraction
+}
+
+/**
+ * [rememberSmoothProgress] straight from the player's own flows, for a surface
+ * that is composed around a lot else: the once-a-second sample never passes
+ * through composition, so nothing recomposes for the clock. [running] off
+ * leaves the value where it is, for a surface that is not on screen.
+ */
+@Composable
+internal fun rememberLiveProgress(
+    position: StateFlow<Long>,
+    duration: StateFlow<Long>,
+    isPlaying: Boolean,
+    speed: Float,
+    running: Boolean = true,
+): State<Float> {
+    val fraction = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(position, duration, isPlaying, speed, running) {
+        if (!running) return@LaunchedEffect
+        combine(position, duration, ::Pair).collectLatest { (at, length) ->
+            if (length <= 0L) {
+                fraction.floatValue = 0f
+                return@collectLatest
+            }
+            fraction.floatValue = (at.toFloat() / length).coerceIn(0f, 1f)
+            if (!isPlaying) return@collectLatest
+            advance(withFrameNanos { it }, speed.coerceAtLeast(0f)) { elapsedMs ->
+                fraction.floatValue = ((at + elapsedMs) / length).coerceIn(0f, 1f)
             }
         }
     }
     return fraction
 }
+
+/**
+ * Calls [step] with the time played since [anchorNanos] until cancelled.
+ *
+ * [judgement December 2026] Every [PROGRESS_STEP_MS] rather than every frame: a
+ * four-minute song crosses the bar at a few pixels a second, and on a 120 Hz
+ * screen most of the frames drawn for it looked exactly like the one before.
+ * Each step still waits for a frame, which is what stops it behind the lock
+ * screen, where there are none.
+ */
+private suspend fun advance(anchorNanos: Long, rate: Float, step: (elapsedMs: Float) -> Unit) {
+    while (true) {
+        delay(PROGRESS_STEP_MS)
+        withFrameNanos { step(((it - anchorNanos) / 1_000_000f * rate).coerceIn(0f, MAX_EXTRAPOLATION_MS)) }
+    }
+}
+
+private const val PROGRESS_STEP_MS = 32L
 
 /**
  * How far past the last sample the bar may travel on its own: one sample
