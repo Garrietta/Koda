@@ -606,6 +606,8 @@ def walks():
 
 
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"])
+import site
+sys.path.append(site.getusersitepackages())
 main()
 walks()
 print("\nPROBLEMS\n" + "\n".join(problems) if problems else "\nNo problems")
