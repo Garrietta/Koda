@@ -168,10 +168,12 @@ class RefrainTest {
     private var undone = 0
     private var next by mutableStateOf(listOf("a", "b", "c", "d", "e").map(::row))
     private var playing by mutableStateOf<Song?>(null)
+    private var trouble by mutableStateOf<String?>(null)
+    private var turned by mutableStateOf<com.ivor.ivormusic.ui.player.PlayerViewModel.DjTurned?>(null)
 
     private fun stage(named: Boolean = true) = compose.setContent {
         NextStage(
-            song = playing, next = next, liked = false, steers = STEERS.filterNot { it.needsDj }, steering = null, failed = false,
+            song = playing, next = next, liked = false, steers = STEERS, steering = null, trouble = trouble, turned = turned,
             recent = song("last"), likedSongs = listOf(song("l1"), song("l2")),
             onPlay = { played = it.song.id }, onTakeOut = { out -> next = next.filterNot { it.id == out.id } }, onPutBack = { undone++ },
             onSteer = { steered = it }, onLike = {}, onPlayRecent = { played = it.id }, onShuffleLiked = { played = "shuffled" },

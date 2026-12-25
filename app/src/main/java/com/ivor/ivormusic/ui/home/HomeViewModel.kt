@@ -24,6 +24,8 @@ import com.ivor.ivormusic.data.VideoPlaylist
 import com.ivor.ivormusic.data.YouTubeRepository
 import com.ivor.ivormusic.data.LikedSongsRepository
 import com.ivor.ivormusic.data.HomeRecommendationCache
+import com.ivor.ivormusic.data.crate.genreShelves
+import com.ivor.ivormusic.data.crate.newSongs
 import com.ivor.ivormusic.data.usableHomeRecommendations
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -453,19 +455,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private var discoveryJob: kotlinx.coroutines.Job? = null
 
+    /** Songs picked for the listener ahead of time, which the discovery shelves open with. */
+    private val crateDj by lazy { com.ivor.ivormusic.data.crate.CrateDj(getApplication<Application>()) }
+    private val shelfCache by lazy { com.ivor.ivormusic.data.crate.ShelfCache(getApplication<Application>()) }
+
     /**
-     * Fetch the discovery shelf, once, when the tab that shows it is opened.
+     * Fill the discovery shelf, once, when the tab that shows it is opened.
      *
-     * Lazy rather than loaded with the rest of Home: it is several searches
-     * and a radio call, and most sessions never open that tab. [force] is the
-     * pull-to-refresh path, which must actually re-run rather than see a
-     * non-empty list and decline.
+     * It opens on songs picked beforehand and on the collections it last held,
+     * so there is nothing to wait for; what is older than half a day is looked
+     * for again behind them. [force] is the pull-to-refresh path, which must
+     * actually re-run rather than see a non-empty list and decline.
      */
     fun loadDiscovery(force: Boolean = false) {
         if (!force && (_discoverySongs.value.isNotEmpty() || _isDiscoveryLoading.value)) return
         discoveryJob?.cancel()
         discoveryJob = viewModelScope.launch {
-            _isDiscoveryLoading.value = true
             try {
                 // Everything the user already has is what makes this
                 // "discovery" rather than a second copy of their library.
@@ -474,15 +479,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     likedSongsRepository.likedSongIds.value.forEach { add(it) }
                     _recentlyPlayed.value.forEach { add(it.id) }
                 }
+                val picked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    crateDj.isReady()
+                    crateDj.reading.value.newSongs(DISCOVERY_SONGS).filter { it.id !in known }
+                }
+                if (picked.size >= DISCOVERY_ENOUGH) _discoverySongs.value = picked
+                val saved = shelfCache.load()
+                val held = com.ivor.ivormusic.data.RecommendationEngine.DiscoveryCollections(saved.albums, saved.playlists, saved.artists)
+                if (_discoveryCollections.value.isEmpty() && !held.isEmpty()) _discoveryCollections.value = held
+                val current = System.currentTimeMillis() - saved.collectionsAt < com.ivor.ivormusic.data.crate.SHELF_FRESH_MS
+                if (!force && current && !held.isEmpty() && picked.size >= DISCOVERY_ENOUGH) return@launch
+                _isDiscoveryLoading.value = force || _discoverySongs.value.isEmpty()
                 // The two halves are fetched together and awaited together:
                 // the shelves are what the songs grid scrolls into, and loading
                 // them on a second pass would make the tab grow under the
                 // finger a second or two after it looked finished.
                 val discoveredSongs = async {
-                    recommendationEngine.getDiscoveryRecommendations(known)
+                    if (!force && picked.size >= DISCOVERY_ENOUGH) emptyList()
+                    else recommendationEngine.getDiscoveryRecommendations(known)
                 }
                 val collections = async {
-                    recommendationEngine.getDiscoveryCollections(
+                    if (!force && current && !held.isEmpty()) held
+                    else recommendationEngine.getDiscoveryCollections(
                         // Nothing already in the library is a discovery, and a
                         // playlist the user saved or made is the clearest case
                         // of that.
@@ -499,7 +517,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     )
                 }
-                val discovered = discoveredSongs.await()
+                val discovered = (picked + discoveredSongs.await()).distinctBy { it.id }
                 // An empty result must not wipe a shelf that is already showing
                 // something usable - a failed refresh should look like nothing
                 // happened, not like the feature broke.
@@ -509,6 +527,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 val fetchedCollections = collections.await()
                 if (!fetchedCollections.isEmpty() || _discoveryCollections.value.isEmpty()) {
                     _discoveryCollections.value = fetchedCollections
+                }
+                if (fetchedCollections !== held && !fetchedCollections.isEmpty()) shelfCache.save {
+                    it.copy(
+                        collectionsAt = System.currentTimeMillis(),
+                        albums = fetchedCollections.albums, playlists = fetchedCollections.playlists, artists = fetchedCollections.artists,
+                    )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -907,64 +931,59 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var exploreDiscoveryLoaded = false
 
     /**
-     * Load Explore discovery content: new tracks by liked artists, plus
-     * subgenre shelves with similar artists. Runs once per process; the
-     * AI-powered shelves need a Google AI key and fail silently without one.
+     * Load Explore's discovery content, once per process: YouTube's
+     * recommendations, new tracks by liked artists, and "Because you like"
+     * shelves. The first two open as they last were and are looked for again
+     * when they are half a day old; the shelves are drawn from songs picked
+     * beforehand and ask nobody anything.
      */
     fun loadExploreDiscovery() {
         if (exploreDiscoveryLoaded) return
         exploreDiscoveryLoaded = true
         viewModelScope.launch {
-            // YouTube recommendations.
-            try {
-                _exploreRecommendations.value = youtubeRepository.getRecommendations().take(20)
-            } catch (_: Exception) { }
+            val saved = shelfCache.load()
+            _exploreRecommendations.value = notInterestedRepository.filterSongs(saved.recommended)
+            _exploreNewFromLiked.value = notInterestedRepository.filterSongs(saved.newFromLiked)
+            _exploreSubgenreShelves.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                crateDj.isReady()
+                crateDj.reading.value.genreShelves()
+                    .map { it.copy(songs = notInterestedRepository.filterSongs(it.songs)) }.filter { it.songs.isNotEmpty() }
+            }
+            val held = saved.recommended.isNotEmpty() && saved.newFromLiked.isNotEmpty()
+            if (held && System.currentTimeMillis() - saved.exploreAt < com.ivor.ivormusic.data.crate.SHELF_FRESH_MS) return@launch
+
+            suspend fun <T> quietly(work: suspend () -> List<T>): List<T> = try {
+                work()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KLog.w("HomeViewModel", "An Explore shelf failed", e)
+                emptyList()
+            }
+            val recommended = quietly { youtubeRepository.getRecommendations().take(20) }
+            if (recommended.isNotEmpty()) _exploreRecommendations.value = notInterestedRepository.filterSongs(recommended)
             val likedArtists = likedSongs.value
                 .groupingBy { it.artist }
                 .eachCount()
                 .toList()
                 .sortedByDescending { it.second }
-                .take(8)
                 .map { it.first }
                 .filter { it.isNotBlank() }
-            if (likedArtists.isEmpty()) return@launch
-
+                .take(5)
             // New tracks by liked artists.
-            val fresh = mutableListOf<Song>()
-            for (artist in likedArtists.take(5)) {
-                try {
-                    val match = youtubeRepository.searchArtists(artist).firstOrNull()
-                        ?: continue
-                    val page = youtubeRepository.getArtistPage(match.id)
-                    fresh += page?.songs.orEmpty().take(4)
-                } catch (_: Exception) { }
+            val fresh = likedArtists.flatMap { artist ->
+                quietly {
+                    youtubeRepository.searchArtists(artist).firstOrNull()
+                        ?.let { youtubeRepository.getArtistPage(it.id)?.songs.orEmpty().take(4) }.orEmpty()
+                }
+            }.distinctBy { it.id }.take(20)
+            if (fresh.isNotEmpty()) _exploreNewFromLiked.value = notInterestedRepository.filterSongs(fresh)
+            if (recommended.isNotEmpty() || fresh.isNotEmpty()) shelfCache.save {
+                it.copy(
+                    exploreAt = System.currentTimeMillis(),
+                    recommended = recommended.ifEmpty { it.recommended }, newFromLiked = fresh.ifEmpty { it.newFromLiked },
+                )
             }
-            _exploreNewFromLiked.value = fresh.distinctBy { it.id }.take(20)
-
-            // Subgenre shelves via the DJ's AI.
-            val aiDj = com.ivor.ivormusic.data.AiDjRepository(getApplication())
-            aiDj.suggestSubgenres(likedArtists).fold(
-                onSuccess = { suggestions ->
-                    val shelves = mutableListOf<SubgenreShelf>()
-                    for (suggestion in suggestions.take(3)) {
-                        val songs = mutableListOf<Song>()
-                        for (artist in suggestion.artists.take(3)) {
-                            try {
-                                songs += youtubeRepository.search(artist).take(3)
-                            } catch (_: Exception) { }
-                        }
-                        if (songs.isNotEmpty()) {
-                            shelves += SubgenreShelf(
-                                subgenre = suggestion.subgenre,
-                                basedOn = suggestion.basedOn,
-                                songs = songs.distinctBy { it.id }.take(9),
-                            )
-                        }
-                    }
-                    _exploreSubgenreShelves.value = shelves
-                },
-                onFailure = { /* No key or AI error: shelves stay empty. */ },
-            )
         }
     }
 
@@ -1703,6 +1722,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _isDiscoveryLoading.value = false
         _discoverySongs.value = emptyList()
         _discoveryCollections.value = com.ivor.ivormusic.data.RecommendationEngine.DiscoveryCollections()
+        // Explore's shelves guess at the same person.
+        val hadExplore = exploreDiscoveryLoaded
+        exploreDiscoveryLoaded = false
+        _exploreRecommendations.value = emptyList()
+        _exploreNewFromLiked.value = emptyList()
+        _exploreSubgenreShelves.value = emptyList()
+        if (hadExplore) loadExploreDiscovery()
         viewModelScope.launch {
             // Discovery excludes what the recents rail holds, so the rail is
             // rebuilt for the new profile before the shelf asks.
@@ -4779,6 +4805,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
+        /** Songs the discovery shelf opens with, and how few of them are too few to do without a search. */
+        const val DISCOVERY_SONGS = 40
+        const val DISCOVERY_ENOUGH = 12
+
         /** Ids kept in [shownVideoIds] before the oldest are forgotten. */
         const val SHOWN_VIDEO_MEMORY = 400
 

@@ -120,6 +120,9 @@ private const val CARD_WIDTH = 0.73f
 /** A card flicked this far leaves the queue. */
 private val TAKES_OUT_AFTER = 88.dp
 
+/** How long the block says which way the music was turned. */
+private const val TURN_SAID_MILLIS = 5_000L
+
 /** How long a card taken out can be put back from here. */
 private const val UNDO_MILLIS = 6_000L
 
@@ -147,8 +150,8 @@ internal fun NextStageFor(
     val isLiked by viewModel.isCurrentSongLiked.collectAsState()
     val steering by viewModel.steering.collectAsState()
     val work by viewModel.djWork.collectAsState()
-    val failed by viewModel.djError.collectAsState()
-    val hasDj by viewModel.hasDj.collectAsState()
+    val trouble by viewModel.djError.collectAsState()
+    val turned by viewModel.djTurned.collectAsState()
     val next = remember(queue, currentId) {
         // The DJ's spoken lines are not songs to look forward to.
         upNextOf(queue, currentId).filterNot { it.song.id.startsWith(StatsRepository.DJ_INTRO_ID_PREFIX) }
@@ -157,9 +160,10 @@ internal fun NextStageFor(
         song = song,
         next = next,
         liked = isLiked,
-        steers = if (hasDj) STEERS else STEERS.filterNot { it.needsDj },
+        steers = STEERS,
         steering = steering ?: work?.steer,
-        failed = failed != null,
+        trouble = trouble,
+        turned = turned,
         recent = recent.firstOrNull(),
         likedSongs = liked,
         onPlay = { viewModel.skipToQueueItem(it.id) },
@@ -182,14 +186,14 @@ internal fun NextStageFor(
     )
 }
 
-/** A way to turn the music. The ones about pace are the DJ's to judge. */
-internal data class Steer(val to: DjSteer, val label: Int, val icon: ImageVector, val needsDj: Boolean)
+/** A way to turn the music. */
+internal data class Steer(val to: DjSteer, val label: Int, val icon: ImageVector)
 
 internal val STEERS = listOf(
-    Steer(DjSteer.MORE_LIKE_THIS, R.string.listen_dj_more, Icons.Rounded.Radio, needsDj = false),
-    Steer(DjSteer.SURPRISE, R.string.refrain_new, Icons.Rounded.AutoAwesome, needsDj = false),
-    Steer(DjSteer.SLOWER, R.string.listen_dj_slower, Icons.Rounded.KeyboardDoubleArrowDown, needsDj = true),
-    Steer(DjSteer.FASTER, R.string.listen_dj_faster, Icons.Rounded.KeyboardDoubleArrowUp, needsDj = true),
+    Steer(DjSteer.MORE_LIKE_THIS, R.string.listen_dj_more, Icons.Rounded.Radio),
+    Steer(DjSteer.SURPRISE, R.string.refrain_new, Icons.Rounded.AutoAwesome),
+    Steer(DjSteer.SLOWER, R.string.listen_dj_slower, Icons.Rounded.KeyboardDoubleArrowDown),
+    Steer(DjSteer.FASTER, R.string.listen_dj_faster, Icons.Rounded.KeyboardDoubleArrowUp),
 )
 
 /** The stage itself, from plain values. [panel] is the unfolded shape, with the rest of the queue listed under the deck. */
@@ -200,7 +204,8 @@ internal fun NextStage(
     liked: Boolean,
     steers: List<Steer>,
     steering: DjSteer?,
-    failed: Boolean,
+    /** Why the last turn came to nothing, in words for the listener; null when it did not. */
+    trouble: String?,
     recent: Song?,
     likedSongs: List<Song>,
     onPlay: (MusicQueueItem) -> Unit,
@@ -222,6 +227,8 @@ internal fun NextStage(
     named: Boolean = true,
     /** Kept clear under the queue of a [panel], for the song standing there. */
     foot: Dp = 0.dp,
+    /** The last turn that was made, said in the block for a moment: the songs have already changed. */
+    turned: PlayerViewModel.DjTurned? = null,
 ) {
     val height = com.ivor.ivormusic.ui.theme.windowDpSize().height
     HeroBlock(topInset, panel, modifier, collapse) { ground, ink ->
@@ -243,18 +250,29 @@ internal fun NextStage(
                 takenOut = null
             }
         }
-        val trouble = failed && steering == null
+        // Only a turn made while this is on the page: coming back to Home later is not news.
+        val before = remember { turned }
+        var said by remember { mutableStateOf<PlayerViewModel.DjTurned?>(null) }
+        LaunchedEffect(turned) {
+            if (turned != null && turned != before) {
+                said = turned
+                delay(TURN_SAID_MILLIS)
+            }
+            said = null
+        }
+        val wrong = trouble?.takeIf { steering == null }
         LeadLine(
             words = when {
-                trouble -> stringResource(R.string.listen_dj_error)
+                wrong != null -> wrong
                 takenOut != null -> stringResource(R.string.refrain_taken_out, takenOut?.song?.title.orEmpty())
+                said != null -> turnWords(said)
                 else -> stringResource(R.string.refrain_next)
             },
             action = if (takenOut != null) stringResource(R.string.undo) else pluralStringResource(R.plurals.refrain_n_songs, next.size, next.size),
             ink = ink,
             // The block's title where the song's name is not. A message takes
             // the smaller size, which leaves a long name its room.
-            leads = !named && takenOut == null && !trouble,
+            leads = !named && takenOut == null && wrong == null && said == null,
             onAction = {
                 if (takenOut != null) {
                     takenOut = null
@@ -331,13 +349,23 @@ private fun NowLine(song: Song, liked: Boolean, ink: Color, onOpen: () -> Unit, 
     }
 }
 
+/** Which way the music was turned, with the tempo it was turned to where that is known. */
+@Composable
+internal fun turnWords(turned: PlayerViewModel.DjTurned?): String = when (turned?.steer) {
+    DjSteer.SLOWER -> turned.bpm?.let { stringResource(R.string.crate_turned_slower, it) } ?: stringResource(R.string.crate_turned_slower_plain)
+    DjSteer.FASTER -> turned.bpm?.let { stringResource(R.string.crate_turned_faster, it) } ?: stringResource(R.string.crate_turned_faster_plain)
+    DjSteer.SURPRISE -> stringResource(R.string.crate_turned_new)
+    DjSteer.MORE_LIKE_THIS -> stringResource(R.string.crate_turned_more)
+    null -> ""
+}
+
 @Composable
 private fun LeadLine(words: String, action: String, ink: Color, leads: Boolean, onAction: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = Refrain.Space.page, end = Refrain.Space.small, top = Refrain.Space.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(words, style = if (leads) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(words, style = if (leads) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleSmall, color = ink, maxLines = if (leads) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Box(
             Modifier.clip(RoundedCornerShape(Refrain.Shape.pillRest)).clickable(role = Role.Button, onClick = onAction).height(44.dp).padding(horizontal = Refrain.Space.medium),
             contentAlignment = Alignment.Center,

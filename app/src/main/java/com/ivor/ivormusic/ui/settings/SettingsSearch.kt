@@ -216,6 +216,10 @@ internal fun buildSettingsSearchIndex(
         listOf("ai dj", "dj", "gemini", "google ai", "api key", "prompt", "mix", "playlist generator")) {
         onOpenPage(SettingsPage.AIDJ)
     }
+    entry("aidj_crate", stringResource(R.string.crate_title), "AI DJ", Icons.Rounded.AutoAwesome,
+        listOf("dj songs", "ready", "top up", "refresh", "tempo", "bpm", "slower", "faster", "something new", "recommendations", "offline", "taste")) {
+        onOpenPage(SettingsPage.AIDJ)
+    }
     entry("aidj_notes", stringResource(R.string.aidj_notes_label), "AI DJ", Icons.Rounded.AutoAwesome,
         listOf("dj notes", "notes", "feedback", "dj feedback", "instructions", "voice", "dj voice", "fix the dj")) {
         onOpenPage(SettingsPage.AIDJ)

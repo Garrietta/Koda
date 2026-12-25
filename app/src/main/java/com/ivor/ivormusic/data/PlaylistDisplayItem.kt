@@ -1,5 +1,6 @@
 package com.ivor.ivormusic.data
 
+@kotlinx.serialization.Serializable
 data class PlaylistDisplayItem(
     val name: String,
     val url: String,

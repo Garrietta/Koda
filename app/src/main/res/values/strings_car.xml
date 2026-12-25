@@ -25,8 +25,8 @@
     <string name="car_dj_past">Past sets</string>
     <string name="car_dj_set_sub">AI DJ set, %1$s</string>
     <string name="car_dj_make">Make a set</string>
-    <string name="car_dj_make_sub">Takes a few seconds to start</string>
-    <string name="car_dj_set_up">To hear the DJ, set it up in Rondo on your phone</string>
+    <string name="car_dj_make_sub">From songs picked for you</string>
+    <string name="car_dj_set_up">Play or like a few songs to give the DJ something to go on</string>
     <plurals name="car_songs">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>

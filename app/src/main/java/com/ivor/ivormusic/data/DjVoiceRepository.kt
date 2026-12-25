@@ -130,6 +130,41 @@ class DjVoiceRepository(context: Context) {
     /** Public: the voice key used in cached file names (must match buildQueueWithIntros). */
     fun currentVoiceKey(): String = geminiTts.voice.hashCode().toString(36)
 
+    private val voiceDir: java.io.File get() = java.io.File(appContext.cacheDir, "dj_voice").apply { mkdirs() }
+
+    /**
+     * The audio of [line] in the voice chosen now, or null when nobody has
+     * said it yet. Named by the words alone, so a line said for one set is
+     * there for every other: what the DJ says at a turn is voiced once, ahead
+     * of time, and used whenever the listener takes that turn.
+     */
+    fun voiced(line: String): java.io.File? {
+        val words = stripSessionNumberFromLine(line) ?: return null
+        val name = "line_${currentVoiceKey()}_${words.hashCode().toString(36)}"
+        return listOf("wav", "mp3").map { java.io.File(voiceDir, "$name.$it") }.firstOrNull { it.exists() && it.length() > 0 }
+    }
+
+    /** [voiced], saying it first if nobody has. Null when neither voice would. */
+    suspend fun voice(line: String): java.io.File? = withContext(Dispatchers.IO) {
+        val words = stripSessionNumberFromLine(line) ?: return@withContext null
+        voiced(words) ?: run {
+            val name = "line_${currentVoiceKey()}_${words.hashCode().toString(36)}"
+            synthesizeNatural(words, java.io.File(voiceDir, "$name.wav"), java.io.File(voiceDir, "$name.mp3"))
+        }
+    }
+
+    /** [line], said in [file], as an item of the queue. [set] is the set it belongs to. */
+    fun spokenItem(line: String, file: java.io.File, set: String): Song = Song(
+        id = "${StatsRepository.DJ_INTRO_ID_PREFIX}line_${line.hashCode().toString(36)}",
+        title = "AI DJ",
+        artist = line,
+        album = set,
+        duration = 0L,
+        uri = android.net.Uri.fromFile(file),
+        source = SongSource.LOCAL,
+        filePath = file.absolutePath,
+    )
+
     /** Outcome of [warmupMix]: how many intros were already cached, freshly synthesized, or failed. */
     data class DjWarmupResult(
         val lines: Int,
@@ -152,7 +187,6 @@ class DjVoiceRepository(context: Context) {
         mix: AiDjMix,
         onProgress: (Float) -> Unit = {},
     ): DjWarmupResult = withContext(Dispatchers.IO) {
-        val voiceDir = java.io.File(appContext.cacheDir, "dj_voice").apply { mkdirs() }
         val voiceKey = currentVoiceKey()
         val mixKey = (mix.title.hashCode().toString(36) + mix.tracks.size + voiceKey)
         val lines = mix.tracks.mapIndexedNotNull { index, track ->
@@ -167,8 +201,8 @@ class DjVoiceRepository(context: Context) {
             val mp3File = java.io.File(voiceDir, "intro_${mixKey}_${index}_$lineKey.mp3")
             when {
                 (wavFile.exists() && wavFile.length() > 0) ||
-                    (mp3File.exists() && mp3File.length() > 0) -> cached++
-                synthesizeNatural(line, wavFile, mp3File) != null -> synthesized++
+                    (mp3File.exists() && mp3File.length() > 0) || voiced(line) != null -> cached++
+                voice(line) != null -> synthesized++
                 else -> failed++
             }
             onProgress((done + 1).toFloat() / lines.size.coerceAtLeast(1))
@@ -199,7 +233,6 @@ class DjVoiceRepository(context: Context) {
         synthesizeMissing: Boolean = true,
         onProgress: (Float) -> Unit = {},
     ): List<Song> = withContext(Dispatchers.IO) {
-        val voiceDir = java.io.File(appContext.cacheDir, "dj_voice").apply { mkdirs() }
         // The voice is part of the key: changing voices in Settings must
         // regenerate the audio, not reuse the old voice's files.
         val voiceKey = geminiTts.voice.hashCode().toString(36)
@@ -221,8 +254,7 @@ class DjVoiceRepository(context: Context) {
                 val file: java.io.File? = when {
                     wavFile.exists() && wavFile.length() > 0 -> wavFile
                     mp3File.exists() && mp3File.length() > 0 -> mp3File
-                    synthesizeMissing -> synthesizeNatural(line, wavFile, mp3File)
-                    else -> null
+                    else -> voiced(line) ?: if (synthesizeMissing) voice(line) else null
                 }
                 if (file != null) {
                     queue += Song(

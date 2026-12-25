@@ -1036,10 +1036,14 @@ class MusicService : MediaLibraryService() {
         }
     }
 
+    /** See [ListenSignals]. */
+    private val listenSignals by lazy { ListenSignals(CrateReport(applicationContext, resolveScope) { youtubeRepository }) }
+
     private fun observePreferences() {
         serviceScope.launch {
             while (isActive) {
                 if (::engine.isInitialized) {
+                    listenSignals.sample(player)
                     val tracker = lastFmTracker
                     if (tracker != null) {
                         tracker.sample(player)

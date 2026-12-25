@@ -3,6 +3,7 @@ package com.ivor.ivormusic.service
 import android.content.Context
 import com.ivor.ivormusic.data.AiDjMix
 import com.ivor.ivormusic.data.AiDjRepository
+import com.ivor.ivormusic.data.crate.CrateDj
 import com.ivor.ivormusic.data.DjPastSet
 import com.ivor.ivormusic.data.DjVoiceRepository
 import com.ivor.ivormusic.data.Song
@@ -18,12 +19,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the car can play from the AI DJ. */
 internal interface CarDj {
-    /** Whether the DJ has what it needs to make a set. */
-    fun isSetUp(): Boolean
+    /** Whether the DJ has anything to make a set of. */
+    suspend fun isSetUp(): Boolean
     suspend fun today(): AiDjMix?
     suspend fun pastSets(): List<DjPastSet>
 
-    /** Today's set, made now if there is none and it can be made before a car gives up waiting. */
+    /** Today's set, or with none one put together now from the songs already picked for the listener. */
     suspend fun todayOrNew(): AiDjMix?
 
     /**
@@ -42,9 +43,10 @@ internal class StoredCarDj(
     // Read through a fresh instance each time: the app's own screens save
     // sets through theirs.
     private fun repository() = AiDjRepository(context)
+    private val crateDj by lazy { CrateDj(context) }
     private var making: Deferred<AiDjMix?>? = null
 
-    override fun isSetUp(): Boolean = repository().getApiKey().isNotBlank()
+    override suspend fun isSetUp(): Boolean = crateDj.isReady() || repository().getApiKey().isNotBlank()
 
     override suspend fun today(): AiDjMix? = withContext(Dispatchers.IO) {
         repository().cachedMix.value?.takeIf { it.tracks.isNotEmpty() }
@@ -54,7 +56,12 @@ internal class StoredCarDj(
 
     override suspend fun todayOrNew(): AiDjMix? {
         today()?.let { return it }
-        if (!isSetUp()) return null
+        crateDj.nextSet()?.let { set ->
+            repository().cacheMix(set)
+            return set
+        }
+        // Only a listener whose crate is still empty waits for the AI.
+        if (!repository().canAskGemini()) return null
         // Left running past the wait, so a set that took too long is there next time.
         val work = making?.takeIf { it.isActive } ?: scope.async {
             try {

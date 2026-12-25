@@ -12,11 +12,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ivor.ivormusic.data.AiDjRepository
-import com.ivor.ivormusic.data.DjVoiceRepository
-import com.ivor.ivormusic.data.LikedSongsRepository
-import com.ivor.ivormusic.data.Song
-import com.ivor.ivormusic.data.SongSource
-import com.ivor.ivormusic.data.StatsRepository
+import com.ivor.ivormusic.data.crate.CrateFiller
+import com.ivor.ivormusic.data.crate.CrateStore
 import com.ivor.ivormusic.util.KLog
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,19 +24,20 @@ import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * Keeps an AI DJ set built and voiced ahead of time, so the DJ plays the
- * moment it is asked for.
+ * Fills the DJ's crate ahead of time ([CrateFiller]) and has today's set
+ * waiting, so nothing is worked out when a button is pressed.
  *
- *  - Overnight: a periodic run a little before dawn ([NIGHTLY_AT]) builds a
- *    fresh set from yesterday's listening and synthesizes every spoken
- *    intro, so a new set is waiting in the morning. It only runs on a
- *    network and with the battery not low, and it follows the DJ's daily
- *    refresh switch.
- *  - Whenever the app starts: if there is no set, or the cached one is due
- *    (a day old, or a note was added since), one run builds it then.
+ *  - Overnight: a periodic run a little before dawn ([NIGHTLY_AT]) learns from
+ *    yesterday's listening, finds new songs, and writes and voices the day's
+ *    sets. It only runs on a network and with the battery not low. With the
+ *    DJ's daily refresh switched off it still tops the crate up, but asks no AI
+ *    and leaves today's set alone.
+ *  - When the app starts: if the crate has not been filled for a while, or
+ *    there is no set for today (or a note to the DJ was added since), one run
+ *    does it then.
  *
- * Every run goes through [prebuild], which takes one at a time across the
- * process, so the night run and a launch run never build two sets at once.
+ * None of it needs an AI key. Runs take turns, so the night's and a launch's
+ * never fill the crate at once.
  */
 class DjPrebuildWorker(
     context: Context,
@@ -69,18 +67,24 @@ class DjPrebuildWorker(
         /** When the night's set is built: early enough to be ready at breakfast, late enough to know the day's listening. */
         private val NIGHTLY_AT: LocalTime = LocalTime.of(4, 0)
 
-        /** The most recent plays the set is built from, as on the DJ page. */
-        private const val RECENT_PLAYS = 30
+        /** WorkManager stops a run after ten minutes; this leaves it time to put things away. */
+        private const val RUN_MS = 9 * 60 * 1000L
+
+        /** How old the crate may be before a launch tops it up. */
+        private const val LAUNCH_AFTER_MS = 10 * 60 * 60 * 1000L
+
+        /** Long enough for the first screen to have loaded what it needs. */
+        private const val LAUNCH_DELAY_SECONDS = 15L
 
         // One build at a time across the process (transient coordination,
         // not repository state).
         private val building = Mutex()
 
         /**
-         * Schedules the nightly build and, if the cached set is missing or
-         * due, a build now. Called on every app start.
+         * Schedules the nightly run and, when the crate or today's set is due,
+         * one now. Called on every app start.
          */
-        fun sync(context: Context) {
+        suspend fun sync(context: Context) {
             val app = context.applicationContext
             val manager = WorkManager.getInstance(app)
             val constraints = Constraints.Builder()
@@ -95,13 +99,17 @@ class DjPrebuildWorker(
             // KEEP: scheduled once, so starting the app never moves the night run.
             manager.enqueueUniquePeriodicWork(NIGHTLY_WORK, ExistingPeriodicWorkPolicy.KEEP, nightly)
 
-            val repository = AiDjRepository(app)
-            if (repository.hasApiKey.value && repository.isCacheStale()) {
-                val now = OneTimeWorkRequestBuilder<DjPrebuildWorker>()
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .build()
-                manager.enqueueUniqueWork(NOW_WORK, ExistingWorkPolicy.KEEP, now)
-            }
+            val filledAt = CrateStore(app).current().crate.filledAt
+            if (System.currentTimeMillis() - filledAt > LAUNCH_AFTER_MS || AiDjRepository(app).isCacheStale()) fillNow(app, LAUNCH_DELAY_SECONDS)
+        }
+
+        /** Tops the crate up as soon as there is a network, unless a run is already waiting or under way. */
+        fun fillNow(context: Context, delaySeconds: Long = 0L) {
+            val now = OneTimeWorkRequestBuilder<DjPrebuildWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(NOW_WORK, ExistingWorkPolicy.KEEP, now)
         }
 
         /** How long from [now] until the next [NIGHTLY_AT], at least an hour away. */
@@ -112,50 +120,17 @@ class DjPrebuildWorker(
         }
 
         /**
-         * Builds a set and voices it, unless one is cached and not due
-         * ([force] builds regardless, as the night run does). Nothing
-         * happens without an API key, or at night with the daily refresh
-         * switched off.
+         * Fills the crate and makes today's set if it is due. [force] is the
+         * night's run, which makes a new one regardless.
          */
         suspend fun prebuild(context: Context, force: Boolean) = building.withLock {
             val repository = AiDjRepository(context)
-            if (!repository.hasApiKey.value) return@withLock
-            if (force && !repository.autoRefresh.value) return@withLock
-            // Another instance may have saved a set since this one was made.
-            repository.reloadCachedMix()
-            if (!force && !repository.isCacheStale()) return@withLock
-
-            val recent = recentPlays(context)
-            val liked = LikedSongsRepository(context).likedSongs.value
-            val mix = repository.generateInstantMix(recent, liked).getOrElse {
-                KLog.w(TAG, "DJ prebuild: generation failed: ${it.message}")
-                return@withLock
-            }
-            repository.cacheMix(mix)
-            if (repository.djVoiceEnabled.value) {
-                val voiced = DjVoiceRepository(context).warmupMix(mix)
-                KLog.i(TAG, "DJ prebuild: ${mix.tracks.size} tracks, ${voiced.lines} lines, ${voiced.failed} failed")
-            }
-        }
-
-        /** The latest plays, newest first, without podcasts: the same pool the DJ page builds from. */
-        private suspend fun recentPlays(context: Context): List<Song> {
-            val seen = HashSet<String>()
-            val out = mutableListOf<Song>()
-            for (entry in StatsRepository(context).loadHistory()) {
-                if (entry.source == SongSource.PODCAST) continue
-                if (!seen.add(entry.songId)) continue
-                out += Song.fromYouTube(
-                    videoId = entry.songId,
-                    title = entry.title,
-                    artist = entry.artist,
-                    album = entry.album,
-                    duration = entry.duration,
-                    thumbnailUrl = entry.thumbnailUrl,
-                )
-                if (out.size >= RECENT_PLAYS) break
-            }
-            return out
+            val daily = repository.isAutoRefreshOn()
+            CrateFiller(context).run(
+                budgetMs = RUN_MS,
+                askAi = daily,
+                newSet = if (force) daily else repository.isCacheStale(),
+            )
         }
     }
 }

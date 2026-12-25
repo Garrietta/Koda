@@ -27,6 +27,7 @@ class RecommendationEngine(
     private val searchHistoryRepository = SearchHistoryRepository(context)
     private val likedSongsRepository = LikedSongsRepository(context)
     private val tasteProfileStore = TasteProfileStore(context)
+    private val crateDj by lazy { com.ivor.ivormusic.data.crate.CrateDj(context) }
 
     data class TasteProfile(
         /** Artist names ranked by recency-weighted listening, best first. */
@@ -152,7 +153,8 @@ class RecommendationEngine(
      * Songs to append to the playing queue.
      *
      * Prefers YouTube's actual related-songs radio for the current track;
-     * falls back to searches seeded by the user's top artists, then to a
+     * falls back to songs already picked for the listener, which need no
+     * network, then to searches seeded by the user's top artists, then to a
      * generic similarity search.
      */
     suspend fun getQueueContinuation(
@@ -167,7 +169,14 @@ class RecommendationEngine(
             results += youTubeRepository.getRelatedSongs(currentSong.id)
         }
 
-        // 2. Taste-profile fallback: songs by the user's top artists.
+        // 2. The crate: songs like this one, or ones they would like, found
+        // beforehand. Offline or refused, this is what keeps the music going.
+        if (results.count { it.id !in excludeIds } < limit) {
+            val course = com.ivor.ivormusic.data.crate.Course(DjSteer.MORE_LIKE_THIS.takeIf { currentSong != null }, seed = currentSong)
+            results += crateDj.onward(course, currentSong, excludeIds + results.map { it.id }, emptySet(), limit).map { it.song }
+        }
+
+        // 3. Taste-profile fallback: songs by the user's top artists.
         // Shuffled so consecutive loads don't always seed from the same artist.
         if (results.count { it.id !in excludeIds } < limit) {
             val profile = buildTasteProfile()
@@ -177,7 +186,7 @@ class RecommendationEngine(
             }
         }
 
-        // 3. Last resort: similarity search on the current song
+        // 4. Last resort: similarity search on the current song
         if (results.isEmpty() && currentSong != null) {
             results += youTubeRepository.search(
                 "songs like ${currentSong.title} ${currentSong.artist}",

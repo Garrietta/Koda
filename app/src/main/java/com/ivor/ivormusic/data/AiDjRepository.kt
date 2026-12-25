@@ -52,14 +52,32 @@ data class AiDjTokenUsage(
     val outputTokens: Long,
 )
 
-/** A subgenre the listener seems to love, with similar artists to explore. */
-data class SubgenreSuggestion(
-    val subgenre: String,
-    /** Artists the listener already likes, grounding this subgenre. */
-    val basedOn: List<String>,
-    /** Similar artists to discover, most relevant first. */
-    val artists: List<String>,
+/**
+ * How Gemini last behaved. While [restUntil] is ahead nothing asks it anything:
+ * it had just refused, and whatever wanted it does without.
+ */
+data class GeminiState(
+    val answeredAt: Long = 0L,
+    val restUntil: Long = 0L,
+    /** What it said when it last refused, or null when it has answered since. */
+    val refusal: String? = null,
 )
+
+/**
+ * How long to leave Gemini alone after refusal number [failures] in a row with
+ * HTTP [code] (0 for no answer at all). Credit and quota come back in hours or
+ * days, a wrong key not until it is changed, a busy server in minutes.
+ */
+internal fun geminiRestMs(code: Int, message: String, failures: Int): Long {
+    val minute = 60_000L
+    val doubled = 1L shl (failures - 1).coerceIn(0, 4)
+    val keyTrouble = code == 401 || code == 403 || (code == 400 && message.contains("API key", ignoreCase = true))
+    return when {
+        keyTrouble || code == 404 -> 12 * 60 * minute
+        code == 429 -> (60 * minute * doubled).coerceAtMost(12 * 60 * minute)
+        else -> (15 * minute * doubled).coerceAtMost(3 * 60 * minute)
+    }
+}
 
 /**
  * The user never sees or hears a session number: Gemini used to echo the
@@ -364,7 +382,11 @@ class AiDjRepository(context: Context) {
         // Use commit() (synchronous) for the API key to guarantee it hits disk
         // before we report success. apply() is async and can lose the write.
         val trimmed = key.trim()
-        val ok = prefs.edit().putString(KEY_API_KEY, trimmed).commit()
+        // A new key has not refused anybody yet.
+        val ok = prefs.edit().putString(KEY_API_KEY, trimmed)
+            .remove(KEY_REST_UNTIL).remove(KEY_REFUSAL).remove(KEY_FAILURES)
+            .commit()
+        _gemini.value = readGemini()
         // Verify by reading back; the UI must reflect what's actually in prefs.
         val persisted = prefs.getString(KEY_API_KEY, null)?.isNotBlank() == true
         _hasApiKey.value = ok && persisted
@@ -382,6 +404,122 @@ class AiDjRepository(context: Context) {
         prefs.edit().remove(KEY_API_KEY).commit()
         _hasApiKey.value = false
     }
+
+    // --- Whether Gemini can be counted on ---
+    //
+    // Kept on disk, so an app started again does not go back to asking a key
+    // that is out of credit. Everything that asks Gemini anything goes through
+    // [canAskGemini] first and reports how it went.
+    private val _gemini = MutableStateFlow(readGemini())
+    val gemini: StateFlow<GeminiState> = _gemini.asStateFlow()
+
+    private fun readGemini() = GeminiState(
+        answeredAt = prefs.getLong(KEY_ANSWERED_AT, 0L),
+        restUntil = prefs.getLong(KEY_REST_UNTIL, 0L),
+        refusal = prefs.getString(KEY_REFUSAL, null),
+    )
+
+    /** Reads how Gemini last behaved again: background work writes it through instances of its own. */
+    fun reloadGemini() {
+        _gemini.value = readGemini()
+    }
+
+    /** Whether there is a key, and Gemini has not just refused it. */
+    fun canAskGemini(now: Long = System.currentTimeMillis()): Boolean =
+        getApiKey().isNotBlank() && now >= prefs.getLong(KEY_REST_UNTIL, 0L)
+
+    /** Lets Gemini be asked again now, for when the listener says to try. */
+    fun forgetGeminiRefusal() {
+        prefs.edit().remove(KEY_REST_UNTIL).remove(KEY_FAILURES).apply()
+        _gemini.value = readGemini()
+    }
+
+    private fun geminiAnswered() {
+        prefs.edit().putLong(KEY_ANSWERED_AT, System.currentTimeMillis())
+            .remove(KEY_REST_UNTIL).remove(KEY_REFUSAL).remove(KEY_FAILURES).apply()
+        _gemini.value = readGemini()
+    }
+
+    private fun geminiRefused(code: Int, message: String) {
+        val failures = prefs.getInt(KEY_FAILURES, 0) + 1
+        prefs.edit()
+            .putInt(KEY_FAILURES, failures)
+            .putLong(KEY_REST_UNTIL, System.currentTimeMillis() + geminiRestMs(code, message, failures))
+            .putString(KEY_REFUSAL, message.ifBlank { if (code == 0) "No answer" else "HTTP $code" }.take(200))
+            .apply()
+        _gemini.value = readGemini()
+    }
+
+    /**
+     * Asks Gemini [text] and returns what it wrote, which is meant to be JSON.
+     * For work done ahead of time: it can take a minute, so nothing a listener
+     * is waiting for may depend on it.
+     */
+    suspend fun askGemini(text: String, maxOutputTokens: Int, temperature: Double = 0.8): Result<String> = withContext(Dispatchers.IO) {
+        val apiKey = getApiKey()
+        if (apiKey.isEmpty()) return@withContext Result.failure(IllegalStateException("No Google AI API key set"))
+        val body = JSONObject()
+            .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_INSTRUCTION))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+            .put("generationConfig", JSONObject()
+                .put("temperature", temperature)
+                .put("response_mime_type", "application/json")
+                .put("maxOutputTokens", maxOutputTokens)
+            )
+            .toString()
+        try {
+            val request = Request.Builder()
+                // The model is chosen in Settings, through another instance.
+                .url("$GENERATE_URL_BASE/${prefs.getString(KEY_MODEL, null) ?: DEFAULT_MODEL}:generateContent")
+                .header("x-goog-api-key", apiKey)
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                val responseBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val message = runCatching { JSONObject(responseBody).getJSONObject("error").optString("message") }.getOrNull().orEmpty()
+                    KLog.w(TAG, "Gemini refused: HTTP ${response.code} $message")
+                    geminiRefused(response.code, message)
+                    return@withContext Result.failure(IllegalStateException(message.ifBlank { "HTTP ${response.code}" }))
+                }
+                geminiAnswered()
+                val root = JSONObject(responseBody)
+                root.optJSONObject("usageMetadata")?.let {
+                    recordTokenUsage(it.optLong("promptTokenCount", 0L), it.optLong("candidatesTokenCount", 0L))
+                }
+                val parts = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                val written = buildString {
+                    for (i in 0 until (parts?.length() ?: 0)) {
+                        val part = parts!!.optJSONObject(i) ?: continue
+                        if (!part.optBoolean("thought", false)) append(part.optString("text"))
+                    }
+                }
+                if (written.isBlank()) Result.failure(IllegalStateException("Gemini wrote nothing")) else Result.success(written)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            KLog.w(TAG, "Gemini did not answer", e)
+            geminiRefused(0, "")
+            Result.failure(e)
+        } catch (e: org.json.JSONException) {
+            KLog.w(TAG, "Gemini's answer could not be read", e)
+            Result.failure(e)
+        }
+    }
+
+    /** Whether replies should be kept short to save tokens, as stored now. */
+    fun isSafeTokenMode(): Boolean = prefs.getBoolean(KEY_SAFE_TOKEN_MODE, true)
+
+    /** Whether the DJ may refresh itself in the background, as stored now. */
+    fun isAutoRefreshOn(): Boolean = prefs.getBoolean(KEY_AUTO_REFRESH, true)
+
+    /** The listener's instructions to the DJ, and their notes on earlier sets, as stored now. */
+    fun persona(): String = (prefs.getString(KEY_PROMPT, null) ?: DEFAULT_PROMPT).trim().ifEmpty { DEFAULT_PROMPT }
+
+    /** How the listener wants sets made, as stored now rather than as this instance last saw it. */
+    fun balanceNow(): DjBalance = readBalance()
+    fun talkNow(): DjTalk = readTalk()
 
     fun setPrompt(prompt: String) {
         prefs.edit().putString(KEY_PROMPT, prompt).apply()
@@ -464,9 +602,11 @@ class AiDjRepository(context: Context) {
     }
 
     private fun recordTokenUsage(promptTokens: Long, outputTokens: Long) {
+        // From storage: work in the background counts through its own instance.
+        val before = loadTokenUsage()
         val updated = AiDjTokenUsage(
-            promptTokens = _tokenUsage.value.promptTokens + promptTokens,
-            outputTokens = _tokenUsage.value.outputTokens + outputTokens,
+            promptTokens = before.promptTokens + promptTokens,
+            outputTokens = before.outputTokens + outputTokens,
         )
         prefs.edit()
             .putLong(KEY_TOKENS_PROMPT, updated.promptTokens)
@@ -760,6 +900,7 @@ class AiDjRepository(context: Context) {
                             .ifEmpty { JSONObject(responseBody).getJSONObject("error").optString("message") }
                     }.getOrNull().orEmpty()
                     KLog.w(TAG, "Gemini instant mix failed: HTTP ${response.code} $message")
+                    geminiRefused(response.code, message)
                     return@withContext Result.failure(
                         IllegalStateException(
                             if (message.isNotBlank()) "Google AI: $message"
@@ -767,6 +908,7 @@ class AiDjRepository(context: Context) {
                         )
                     )
                 }
+                geminiAnswered()
                 return@withContext parseMixWithDiscoveries(responseBody, shuffledRecent + shuffledLiked).map { mix ->
                     // Asked for silence, a line the model wrote anyway is dropped.
                     if (talk == DjTalk.NEVER) mix.copy(tracks = mix.tracks.map { it.copy(djLine = null) }) else mix
@@ -776,6 +918,7 @@ class AiDjRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             KLog.w(TAG, "AI DJ instant mix failed", e)
+            if (e is java.io.IOException) geminiRefused(0, "")
             return@withContext Result.failure(e)
         }
     }
@@ -1090,85 +1233,6 @@ class AiDjRepository(context: Context) {
         }
     }
 
-    /**
-     * Map the listener's favorite artists to subgenres (e.g. "Conscious Rap")
-     * with similar artists worth discovering. Used by the Explore tab.
-     */
-    suspend fun suggestSubgenres(
-        artists: List<String>,
-    ): Result<List<SubgenreSuggestion>> = withContext(Dispatchers.IO) {
-        val apiKey = prefs.getString(KEY_API_KEY, null)?.trim().orEmpty()
-        if (apiKey.isEmpty() || artists.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("No API key or artists"))
-        }
-        val userText = buildString {
-            append("These are a listener's favorite artists: ")
-            append(artists.joinToString(", "))
-            append(". Group them into 2-3 subgenres (be specific: \"Conscious Rap\" not just \"Hip-Hop\", ")
-            append("\"Neo-Soul\" not just \"R&B\"). For each subgenre, name 4 similar artists they would ")
-            append("probably love but who are NOT in the list above. Respond with ONLY this JSON array ")
-            append("and no other text: [{\"subgenre\": \"...\", \"based_on\": [\"...\"], \"artists\": [\"...\", \"...\"]}]")
-        }
-        val body = JSONObject()
-            .put("contents", JSONArray().put(
-                JSONObject().put("parts", JSONArray().put(
-                    JSONObject().put("text", userText)
-                ))
-            ))
-            .put("generationConfig", JSONObject()
-                .put("temperature", 0.7)
-                .put("response_mime_type", "application/json")
-                .put("maxOutputTokens", 1024)
-            )
-            .toString()
-        try {
-            val request = Request.Builder()
-                .url("$GENERATE_URL_BASE/${_model.value}:generateContent")
-                .header("x-goog-api-key", apiKey)
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .build()
-            httpClient.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        IllegalStateException("Google AI request failed (HTTP ${response.code})")
-                    )
-                }
-                return@withContext parseSubgenres(responseBody)
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            KLog.w(TAG, "Subgenre suggestions failed", e)
-            return@withContext Result.failure(e)
-        }
-    }
-
-    private fun parseSubgenres(responseBody: String): Result<List<SubgenreSuggestion>> {
-        return runCatching {
-            val root = JSONObject(responseBody)
-            val text = root.getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
-            val array = JSONArray(text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-            List(array.length()) { i ->
-                val obj = array.getJSONObject(i)
-                SubgenreSuggestion(
-                    subgenre = obj.optString("subgenre"),
-                    basedOn = obj.optJSONArray("based_on")?.let { arr ->
-                        List(arr.length()) { j -> arr.optString(j) }
-                    }.orEmpty(),
-                    artists = obj.optJSONArray("artists")?.let { arr ->
-                        List(arr.length()) { j -> arr.optString(j) }
-                    }.orEmpty(),
-                )
-            }.filter { it.subgenre.isNotBlank() && it.artists.isNotEmpty() }
-        }
-    }
-
     private fun parseMix(responseBody: String, pool: List<Song>): Result<AiDjMix> {
         return try {
             val root = JSONObject(responseBody)
@@ -1239,6 +1303,10 @@ class AiDjRepository(context: Context) {
         private const val KEY_AUTO_REFRESH = "dj_auto_refresh"
         private const val KEY_BALANCE = "dj_balance"
         private const val KEY_TALK = "dj_talk"
+        private const val KEY_ANSWERED_AT = "gemini_answered_at"
+        private const val KEY_REST_UNTIL = "gemini_rest_until"
+        private const val KEY_REFUSAL = "gemini_refusal"
+        private const val KEY_FAILURES = "gemini_failures"
 
         // One reader or writer of the past sets' file at a time, whichever
         // instance it comes through.

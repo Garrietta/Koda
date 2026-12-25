@@ -77,8 +77,24 @@ class IvorMusicApplication : Application(), ImageLoaderFactory {
             // Podcast feeds refresh silently whether or not the app is opened;
             // this only schedules the job, it never fetches.
             PodcastRefreshWorker.sync(this@IvorMusicApplication)
-            // The AI DJ's set is built ahead: nightly, and now if none is ready.
+            // The DJ's crate is filled and its set made ahead: nightly, and now if they are due.
             com.ivor.ivormusic.work.DjPrebuildWorker.sync(this@IvorMusicApplication)
+        }
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                // In memory before the first tap needs it. One that has never
+                // been filled is begun from the phone alone, so the DJ and its
+                // buttons work before anything has been fetched.
+                val crate = com.ivor.ivormusic.data.crate.CrateStore(this@IvorMusicApplication).current().crate
+                if (crate.isEmpty || System.currentTimeMillis() - crate.knownAt > CRATE_KNOWN_MS) {
+                    if (!crate.isEmpty) kotlinx.coroutines.delay(CRATE_WAIT_MS)
+                    com.ivor.ivormusic.data.crate.CrateFiller(this@IvorMusicApplication).refreshKnown()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.ivor.ivormusic.util.KLog.w("Rondo", "Reading the DJ's crate failed", e)
+            }
         }
     }
 
@@ -146,5 +162,9 @@ class IvorMusicApplication : Application(), ImageLoaderFactory {
     private companion object {
         const val IMAGE_MEMORY_SHARE = 0.33
         const val IMAGE_DISK_BYTES = 1024L * 1024 * 1024
+
+        /** How often the listener's own songs are read into the crate again, and how long a launch is given first. */
+        const val CRATE_KNOWN_MS = 6L * 60 * 60 * 1000
+        const val CRATE_WAIT_MS = 5_000L
     }
 }

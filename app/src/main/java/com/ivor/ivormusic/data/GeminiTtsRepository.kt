@@ -90,10 +90,7 @@ class GeminiTtsRepository(
     suspend fun synthesize(text: String, voiceName: String, outputFile: File): Boolean =
         withContext(Dispatchers.IO) {
             val apiKey = apiKey()
-            if (apiKey.isEmpty()) {
-                KLog.w(TAG, "Gemini TTS: no API key")
-                return@withContext false
-            }
+            if (!canSpeak()) return@withContext false
             // Try TTS models in order; the 2.5 preview may be retired.
             for (model in orderedModels()) {
                 // Per model: the newer voices speak their whole text, so the
@@ -125,6 +122,7 @@ class GeminiTtsRepository(
                         }.getOrNull() ?: continue
                         val pcm = Base64.decode(pcmBase64, Base64.DEFAULT)
                         writeWav(outputFile, pcm)
+                        prefs.edit().remove(KEY_REST_UNTIL).remove(KEY_FAILURES).apply()
                         return@withContext true
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -134,8 +132,20 @@ class GeminiTtsRepository(
                     continue
                 }
             }
+            // No model would speak. Every line of a set used to ask all of them
+            // again, which kept a key that is out of credit busy for a minute
+            // before each device-voiced line; now the voice rests a while.
+            val failures = prefs.getInt(KEY_FAILURES, 0) + 1
+            prefs.edit()
+                .putInt(KEY_FAILURES, failures)
+                .putLong(KEY_REST_UNTIL, System.currentTimeMillis() + geminiRestMs(TOO_MANY, "", failures))
+                .apply()
             return@withContext false
         }
+
+    /** Whether the natural voice can be asked for a line: there is a key, and it has not just refused. */
+    fun canSpeak(): Boolean =
+        apiKey().isNotEmpty() && System.currentTimeMillis() >= prefs.getLong(KEY_REST_UNTIL, 0L)
 
     /**
      * Result of testing a single TTS model. Used by the Settings voice tester
@@ -218,7 +228,7 @@ class GeminiTtsRepository(
                 val pcm = Base64.decode(pcmBase64, Base64.DEFAULT)
                 writeWav(outputFile, pcm)
                 // Remember the working model so synthesize() tries it first.
-                prefs.edit().putString(KEY_WORKING_MODEL, model).apply()
+                prefs.edit().putString(KEY_WORKING_MODEL, model).remove(KEY_REST_UNTIL).remove(KEY_FAILURES).apply()
                 TtsTestResult(model, true, 200, "Voice ready", pcm.size)
             }
         } catch (e: Exception) {
@@ -290,6 +300,11 @@ class GeminiTtsRepository(
         private const val KEY_API_KEY = "api_key"
         private const val KEY_VOICE = "tts_voice"
         private const val KEY_WORKING_MODEL = "tts_working_model"
+        private const val KEY_REST_UNTIL = "tts_rest_until"
+        private const val KEY_FAILURES = "tts_failures"
+
+        /** The rest a voice that will not speak is given: the one for being asked too often. */
+        private const val TOO_MANY = 429
         private const val TTS_URL_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
         /** TTS models to try in order; 3.8 is current, older previews as fallback. */
         private val TTS_MODELS = listOf(

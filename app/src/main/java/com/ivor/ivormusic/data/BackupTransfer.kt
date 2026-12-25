@@ -374,6 +374,7 @@ object BackupTransfer {
                     put("likedSongs", entry.likedSongs ?: JSONObject.NULL)
                     put("searchHistory", entry.searchHistory ?: JSONObject.NULL)
                     put("tasteProfile", entry.tasteProfile ?: JSONObject.NULL)
+                    put("tasteCrate", entry.tasteCrate ?: JSONObject.NULL)
                     put(
                         "uploadMutes",
                         entry.uploadMutes?.let { JSONArray(it.toList()) } ?: JSONObject.NULL
@@ -414,6 +415,7 @@ object BackupTransfer {
                 likedSongs = str("likedSongs"),
                 searchHistory = str("searchHistory"),
                 tasteProfile = str("tasteProfile"),
+                tasteCrate = str("tasteCrate"),
                 uploadMutes = stringSet("uploadMutes")
             )
         }.toMap()
@@ -557,6 +559,12 @@ data class BackupProfileData(
     val searchHistory: String? = null,
     /** Picked and followed artists, genres and deck songs ([TasteProfileStore]); absent from older backups. */
     val tasteProfile: String? = null,
+    /**
+     * What the DJ picks from, the JSON `CrateStore` writes; absent from older
+     * backups. It could be found again, at the cost of a few nights and some
+     * AI credit, which is what makes it worth carrying.
+     */
+    val tasteCrate: String? = null,
     /** Channels this profile muted for new-upload notifications. */
     val uploadMutes: Set<String>? = null
 ) {
@@ -566,7 +574,8 @@ data class BackupProfileData(
             watchHistory == null && removedFromHistory == null &&
             resumePositions == null && playHistory == null &&
             likedSongIds == null && likedSongs == null &&
-            searchHistory == null && uploadMutes == null && tasteProfile == null
+            searchHistory == null && uploadMutes == null && tasteProfile == null &&
+            tasteCrate == null
 }
 
 /** A file copied verbatim, at a path relative to `filesDir`. */

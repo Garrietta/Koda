@@ -44,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,16 +89,8 @@ fun AiDjScreen(
     viewModel: HomeViewModel,
     onBack: () -> Unit,
     onPlayQueue: (List<Song>, Song?) -> Unit,
-    onPlayDjMix: (List<Song>) -> Unit,
-    /**
-     * Start infinite extension for the mix just handed to [onPlayDjMix]:
-     * title, seed songs, pools, and the voice toggle. Defaults to a no-op
-     * so existing hosts stay finite; the DJ tab host wires it to the
-     * player. Called after onPlayDjMix in every branch, so the session
-     * always follows a real play.
-     */
-    onDjSessionStarted: (String, List<Song>, List<Song>, List<Song>, Boolean) -> Unit =
-        { _, _, _, _, _ -> },
+    /** Play a set in order, with the DJ between its songs: the set, then the listener's recent and liked songs. */
+    onPlayDjSet: (AiDjMix, List<Song>, List<Song>) -> Unit,
     onShuffleQueue: (List<Song>) -> Unit = {},
     onOpenSettings: () -> Unit,
     contentPadding: PaddingValues,
@@ -112,7 +103,8 @@ fun AiDjScreen(
     val context = LocalContext.current
     val repository = remember { AiDjRepository(context.applicationContext) }
     val voiceRepository = remember { DjVoiceRepository(context.applicationContext) }
-    val hasKey by repository.hasApiKey.collectAsState()
+    val crateDj = remember { com.ivor.ivormusic.data.crate.CrateDj(context.applicationContext) }
+    val crate by crateDj.reading.collectAsState()
     val djVoiceEnabled by repository.djVoiceEnabled.collectAsState()
     val likedSongs by viewModel.likedSongs.collectAsState()
     val playHistory by viewModel.playHistory.collectAsState()
@@ -143,146 +135,55 @@ fun AiDjScreen(
         out
     }
 
-    // The DJ pool shown in the hero ("N songs in the crates").
-    val pool = remember(recent, likedSongs) {
-        (recent + likedSongs).distinctBy { it.id }
-    }
+    // Anything played, liked or already picked is something to make a set of.
+    val canMake = recent.isNotEmpty() || likedSongs.isNotEmpty() || crate.songs.isNotEmpty()
 
     var generating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    // Voice warmup gating: a freshly generated mix is not complete until
-    // its DJ intros are pre-run and cached. While warming up, the page
-    // shows a warmup progress state instead of the mix.
-    var warmingUp by remember { mutableStateOf(false) }
-    var warmupProgress by remember { mutableFloatStateOf(0f) }
-    // Key of the mix whose voice is warmed (title + size + track ids).
-    // playMix skips inline synthesis only for exactly this mix.
-    var warmedMixKey by remember { mutableStateOf<String?>(null) }
-    fun djMixKey(m: AiDjMix) =
-        "${m.title}|${m.tracks.size}|${m.tracks.map { it.song.id }.hashCode()}"
-    // Open on the cached mix when one exists; only the Generate/Regenerate
-    // buttons (or the Home emblem) build a fresh one.
+    // Open on the cached mix when one exists; only the Generate and New mix
+    // buttons put another in its place.
     val cachedMix by repository.cachedMix.collectAsState()
     var mix by remember { mutableStateOf<AiDjMix?>(null) }
-    LaunchedEffect(cachedMix) {
-        // Never steal a mix that generate() is still warming up: the gate
-        // is the whole point, and cacheMix lands before warmup finishes.
-        // A local, not a smart cast: cachedMix is a delegated property,
-        // which the compiler cannot smart-cast across the null check.
-        if (mix == null && !generating && !warmingUp) {
-            val cached = cachedMix
-            mix = cached
-            // Silent background warmup for the cached mix, so the first
-            // play after opening the tab is instant. No UI state: the mix
-            // is already shown; this only fills the voice cache.
-            if (cached != null && djVoiceEnabled &&
-                warmedMixKey != djMixKey(cached)
-            ) {
-                voiceRepository.warmupMix(cached) {}
-                warmedMixKey = djMixKey(cached)
-            }
-        }
+    LaunchedEffect(cachedMix) { if (mix == null) mix = cachedMix }
+    // Made overnight, or while this page was closed, by another instance.
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.reloadCachedMix() }
+        crateDj.isReady()
     }
-    // Daily auto-refresh: if the cached mix is older than 24h, quietly build
-    // a fresh one in the background. The cached mix stays visible meanwhile.
-    val autoRefresh by repository.autoRefresh.collectAsState()
-    LaunchedEffect(autoRefresh, recent, likedSongs) {
-        if (autoRefresh && hasKey && repository.isCacheStale() && !generating && !warmingUp) {
-            generating = true
-            repository.generateInstantMix(recent, likedSongs).fold(
-                onSuccess = {
-                    repository.cacheMix(it)
-                    // Warm the new mix's voice BEFORE it replaces the old
-                    // one, so the first play of the refreshed mix is
-                    // instant too. The stale mix stays visible meanwhile.
-                    voiceRepository.warmupMix(it) {}
-                    warmedMixKey = djMixKey(it)
-                    mix = it
-                },
-                onFailure = { /* keep the stale cache; user can retry */ },
-            )
-            generating = false
-        }
+    // Its lines are said while the page is being looked at, so that they are
+    // there when Play is pressed. Nothing waits for it.
+    LaunchedEffect(mix, djVoiceEnabled) {
+        val shown = mix ?: return@LaunchedEffect
+        if (djVoiceEnabled) voiceRepository.warmupMix(shown) {}
     }
     var saving by remember { mutableStateOf(false) }
-    var preparingVoice by remember { mutableStateOf(false) }
-    var voiceProgress by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
 
+    // A set is picked from the crate, which was filled beforehand, so it is
+    // here as soon as it is asked for. The AI is only waited for by somebody
+    // whose crate is still empty.
     fun generate() {
-        if (generating || warmingUp) return
+        if (generating) return
         generating = true
-        error = null
-        mix = null
-        scope.launch {
-            repository.generateInstantMix(recent, likedSongs).fold(
-                onSuccess = {
-                    repository.cacheMix(it)
-                    // Gate completion on the voice warmup: the mix must
-                    // not read as complete until every intro is pre-run
-                    // and cached, or the first press of play pays the
-                    // synthesis delay instead. generating ends here so
-                    // the page shows the warmup state, not the spinner.
-                    generating = false
-                    warmingUp = true
-                    warmupProgress = 0f
-                    voiceRepository.warmupMix(it) { progress ->
-                        warmupProgress = progress
-                    }
-                    warmedMixKey = djMixKey(it)
-                    warmingUp = false
-                    mix = it
-                },
-                onFailure = { error = it.message ?: "Generation failed" },
-            )
-            generating = false
-        }
-    }
-
-    /**
-     * Build the playback queue for [mix]: with DJ voice on, tracks carrying
-     * a transition line are preceded by its synthesized spoken intro.
-     */
-    fun playMix(mix: AiDjMix) {
-        if (preparingVoice) return
-        if (!djVoiceEnabled) {
-            onPlayDjMix(mix.tracks.map { it.song })
-            onDjSessionStarted(
-                mix.title, mix.tracks.map { it.song }, recent, likedSongs, djVoiceEnabled
-            )
-            return
-        }
-        if (warmedMixKey == djMixKey(mix)) {
-            // Already warmed: the queue builds from cache only, so there
-            // is no voice delay to show progress for. Missing intros (a
-            // line that failed both TTS engines) are simply skipped.
-            scope.launch {
-                onPlayDjMix(
-                    voiceRepository.buildQueueWithIntros(mix, synthesizeMissing = false)
-                )
-                onDjSessionStarted(
-                    mix.title, mix.tracks.map { it.song }, recent, likedSongs, djVoiceEnabled
-                )
-            }
-            return
-        }
-        preparingVoice = true
-        voiceProgress = 0f
         error = null
         scope.launch {
             try {
-                val queue = voiceRepository.buildQueueWithIntros(mix) { progress ->
-                    voiceProgress = progress
+                val made = crateDj.nextSet(listOfNotNull(mix?.title))
+                    ?: if (repository.canAskGemini()) repository.generateInstantMix(recent, likedSongs).getOrNull() else null
+                if (made == null) {
+                    error = context.getString(R.string.crate_nothing_yet)
+                    com.ivor.ivormusic.work.DjPrebuildWorker.fillNow(context)
+                } else {
+                    repository.cacheMix(made)
+                    mix = made
                 }
-                onPlayDjMix(queue)
-                onDjSessionStarted(
-                    mix.title, mix.tracks.map { it.song }, recent, likedSongs, djVoiceEnabled
-                )
             } finally {
-                preparingVoice = false
+                generating = false
             }
         }
     }
+
+    fun playMix(mix: AiDjMix) = onPlayDjSet(mix, recent, likedSongs)
 
     /**
      * Save the mix as a local playlist. Hoisted so the TopAppBar overflow
@@ -409,37 +310,10 @@ fun AiDjScreen(
         }
     ) { padding ->
         when {
-            !hasKey -> {
-                AiDjNeedsKey(
-                    onOpenSettings = onOpenSettings,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(24.dp),
-                )
-            }
-            generating -> {
+            generating && mix == null -> {
                 AiDjBusy(
                     message = stringResource(R.string.aidj_generating),
                     progress = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                )
-            }
-            warmingUp -> {
-                AiDjBusy(
-                    message = stringResource(R.string.aidj_warming_voice),
-                    progress = warmupProgress,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                )
-            }
-            preparingVoice -> {
-                AiDjBusy(
-                    message = stringResource(R.string.aidj_preparing_voice),
-                    progress = voiceProgress,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding),
@@ -508,9 +382,9 @@ fun AiDjScreen(
                                     }
                                     val pad = com.ivor.ivormusic.ui.home.HERO_BUTTON_PADDING
                                     if (currentMix == null) {
-                                        Button(onClick = ::generate, enabled = pool.isNotEmpty(), modifier = height, contentPadding = pad) { label() }
+                                        Button(onClick = ::generate, enabled = canMake, modifier = height, contentPadding = pad) { label() }
                                     } else {
-                                        FilledTonalButton(onClick = ::generate, enabled = pool.isNotEmpty(), modifier = height, contentPadding = pad) { label() }
+                                        FilledTonalButton(onClick = ::generate, enabled = canMake, modifier = height, contentPadding = pad) { label() }
                                         com.ivor.ivormusic.ui.downloads.MusicPlaylistDownloadAction(
                                             playlistId = "aidj-mix",
                                             playlistTitle = currentMix.title,
@@ -654,41 +528,6 @@ private fun AiDjBusy(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-internal fun AiDjNeedsKey(
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            Icons.Rounded.AutoAwesome,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(56.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            stringResource(R.string.aidj_needs_key_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            stringResource(R.string.aidj_needs_key_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onOpenSettings) {
-            Text(stringResource(R.string.aidj_open_settings))
         }
     }
 }

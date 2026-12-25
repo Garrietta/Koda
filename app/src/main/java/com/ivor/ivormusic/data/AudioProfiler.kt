@@ -258,6 +258,79 @@ object AudioProfiler {
     }
 
     /**
+     * Tempo and energy from one stretch in the middle of a song, for choosing
+     * songs by how fast they are.
+     *
+     * [profile] listens to the two ends, which is what a transition needs and
+     * the wrong place to ask how a song feels: an opening often has no beat
+     * yet. This decodes [PACE_WINDOW_US] a third of the way in, or from
+     * [fromMs] when those are the bytes already at hand, and reads nothing
+     * else.
+     *
+     * @param data where the audio is read from; null reads the file at [uri].
+     */
+    suspend fun measurePace(
+        songId: String,
+        context: Context,
+        uri: android.net.Uri,
+        durationMs: Long,
+        data: MediaDataSource? = null,
+        fromMs: Long? = null,
+        budgetMs: Long = 20_000L,
+    ): com.ivor.ivormusic.data.crate.SongPace? = withContext(Dispatchers.Default) {
+        if (durationMs < 30_000L) return@withContext null
+        val analysisContext = currentCoroutineContext()
+        val deadlineMs = SystemClock.elapsedRealtime() + budgetMs
+        val checkWork = {
+            analysisContext.ensureActive()
+            check(SystemClock.elapsedRealtime() < deadlineMs) { "Pace budget exhausted" }
+        }
+        var extractor: MediaExtractor? = null
+        try {
+            extractor = MediaExtractor()
+            if (data != null) extractor.setDataSource(data) else extractor.setDataSource(context, uri, emptyMap())
+            val trackIndex = (0 until extractor.trackCount).firstOrNull { i ->
+                extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: return@withContext null
+            extractor.selectTrack(trackIndex)
+            val lastStartMs = (durationMs - PACE_WINDOW_US / 1000L - 5_000L).coerceAtLeast(0L)
+            val startMs = (fromMs ?: (durationMs / 3)).coerceIn(0L, lastStartMs)
+            val audio = decodeAudio(extractor, extractor.getTrackFormat(trackIndex), startMs * 1000L, PACE_WINDOW_US, checkWork)
+            // Unlike a transition, a tempo does not need the stretch whole.
+            if (audio.envelope.size < MIN_PACE_WINDOWS) return@withContext null
+            paceOf(audio)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            KLog.d(TAG, "No pace for $songId: ${e.message}")
+            null
+        } finally {
+            runCatching { extractor?.release() }
+            runCatching { data?.close() }
+        }
+    }
+
+    /**
+     * How [audio] feels: its beat, and an energy made of how loud it is and
+     * how much is struck in it. Neither alone will do. A distorted drone is
+     * loud and still, and a quiet song can be busy.
+     */
+    internal fun paceOf(audio: DecodedAudio): com.ivor.ivormusic.data.crate.SongPace {
+        val rhythm = analyseRhythm(audio)
+        var sum = 0.0
+        for (sample in audio.samples) sum += (sample * sample).toDouble()
+        val rms = sqrt(sum / audio.samples.size.coerceAtLeast(1))
+        val loudness = ((20.0 * kotlin.math.log10(rms.coerceAtLeast(1e-6)) + QUIET_DB) / (QUIET_DB - LOUD_DB)).coerceIn(0.0, 1.0)
+        val flux = spectralFlux(audio.samples, audio.sampleRate, audio.envelope.size)
+        val struck = ((flux.average() - STILL_FLUX) / (BUSY_FLUX - STILL_FLUX)).coerceIn(0.0, 1.0)
+        return com.ivor.ivormusic.data.crate.SongPace(
+            bpm = rhythm.bpm,
+            sure = rhythm.confidence,
+            energy = (0.5 * loudness + 0.5 * struck).toFloat(),
+        )
+    }
+
+    /**
      * Decode [windowUs] from [fromUs] into a per-window RMS envelope.
      *
      * Synchronous `MediaCodec`, because this is a short one-shot job on a
@@ -745,6 +818,20 @@ object AudioProfiler {
     private const val MAX_EMPTY_DRAINS = 5
     private const val MIN_BPM = 70f
     private const val MAX_BPM = 180f
+
+    /** How much of a song [measurePace] listens to. */
+    private const val PACE_WINDOW_US = 18_000_000L
+
+    /** The least of it that is worth reading: ten seconds. */
+    private const val MIN_PACE_WINDOWS = 10_000 / WINDOW_MS
+
+    // The scale energy is read on, from music measured with this code: a
+    // string orchestra or a solo piano sits near the bottom of both, a full
+    // band near the top. Decibels below full scale, and onsets per frame.
+    private const val QUIET_DB = 28.0
+    private const val LOUD_DB = 9.0
+    private const val STILL_FLUX = 0.02
+    private const val BUSY_FLUX = 0.17
 
     private const val SILENCE_PROBE_SAMPLE_US = 400_000L
     private const val MIN_TEMPO_CONFIDENCE_TO_STORE = 0.12f

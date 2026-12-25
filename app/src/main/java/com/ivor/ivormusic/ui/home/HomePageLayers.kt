@@ -80,12 +80,9 @@ internal fun HomePageLayers(
                             onDownloadsClick = onDownloadsClick,
                             onSongClick = { song -> playQueue(songs, song) },
                             onPlayQueue = playQueue,
-                            onPlayDjMix = { mix ->
-                                playerViewModel.playDjMix(mix)
+                            onPlayDjSet = { mix, recent, liked ->
+                                playerViewModel.playDjSet(mix, recent, liked)
                                 onShowPlayer()
-                            },
-                            onDjSessionStarted = { title, seed, recent, liked, voice ->
-                                playerViewModel.startDjInfiniteSession(title, seed, recent, liked, voice)
                             },
                             onShuffleQueue = shuffleQueue,
                             contentPadding = contentPadding,

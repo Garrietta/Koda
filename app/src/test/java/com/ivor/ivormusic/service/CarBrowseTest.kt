@@ -99,7 +99,7 @@ class CarBrowseTest {
                     episodeProgress = { progress },
                     dj = {
                         object : CarDj {
-                            override fun isSetUp() = true
+                            override suspend fun isSetUp() = true
                             override suspend fun today() = today
                             override suspend fun pastSets() = past
                             override suspend fun todayOrNew() = today
