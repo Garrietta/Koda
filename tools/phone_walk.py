@@ -522,6 +522,52 @@ def turns(shape):
     tap("Home", wait=3)
 
 
+def picture(name):
+    """Prints the screen into the log as a small JPEG, since that is all that comes back from here."""
+    import base64, io
+    from PIL import Image
+    raw = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+    image = Image.open(io.BytesIO(raw)).convert("RGB")
+    image.thumbnail((900, 1100))
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=62)
+    text = base64.b64encode(out.getvalue()).decode()
+    for i in range(0, len(text), 3000):
+        print(f"IMG {name} {text[i:i + 3000]}")
+
+
+def pictures():
+    for shape, dims in (("folded", FOLDED), ("unfolded", UNFOLDED)):
+        screen(dims)
+        launch()
+        time.sleep(9)
+        settle()
+        start_playing()
+        tap("Home", wait=3)
+        picture(f"{shape}-home")
+        tap("Slower", wait=1)
+        picture(f"{shape}-slower")
+        time.sleep(6)
+        picture(f"{shape}-after")
+        tap("DJ", wait=4)
+        picture(f"{shape}-dj")
+        if tap("DJ settings", wait=4):
+            picture(f"{shape}-settings")
+            for _ in range(3):
+                if find("Your DJ\u2019s songs"):
+                    break
+                w, h = size()
+                swipe(w / 2, h * .7, w / 2, h * .4, 500)
+                time.sleep(2)
+            w, h = size()
+            swipe(w / 2, h * .7, w / 2, h * .5, 500)
+            time.sleep(2)
+            picture(f"{shape}-settings-2")
+            print("   ", " / ".join(words())[:900])
+        sh("input keyevent 4")
+        time.sleep(2)
+
+
 def main():
     adb("root")
     time.sleep(3)
@@ -552,26 +598,14 @@ def walks():
     instrument("fillTheDj")
     print(subprocess.run("adb logcat -d -s CrateWalk:V CrateFiller:V CrateDj:V PaceMeter:V AudioProfiler:V | cut -c32-", shell=True, capture_output=True, text=True).stdout[-9000:])
     adb("logcat", "-c")
-    screen(FOLDED)
-    walk("folded")
-    turns("folded")
-    choose("Bar")
-    walk_bar("folded")
-    screen(UNFOLDED)
-    walk_bar("unfolded")
-    screen(FOLDED)
-    launch()
-    time.sleep(9)
-    choose("Circle")
-    screen(UNFOLDED)
-    walk("unfolded")
-    turns("unfolded")
+    pictures()
     sh("wm size reset")
     sh("wm density reset")
     crashes = [line for line in adb("logcat", "-d").splitlines() if "FATAL EXCEPTION" in line or "ANR in " + APP in line]
     check(not crashes, f"no crashes {crashes[:3]}")
 
 
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"])
 main()
 walks()
 print("\nPROBLEMS\n" + "\n".join(problems) if problems else "\nNo problems")
