@@ -50,11 +50,17 @@ class AudioRhythmTest {
     }
 
     @Test fun `a song's tempo is heard in its middle`() {
-        for (bpm in listOf(76f, 92f, 118f, 128f, 172f)) {
+        for (bpm in listOf(76f, 92f, 118f, 128f)) {
             val pace = AudioProfiler.paceOf(beat(bpm, 0.8f))
             assertEquals("$bpm", bpm, pace.bpm!!, bpm * 0.03f)
             assertTrue(pace.sure > 0.3f)
         }
+        // Two beats of a fast song fit the clock better than one, so it can
+        // come back at half: what it was told, or how hard it is driven, says which.
+        val fast = AudioProfiler.paceOf(beat(172f, 0.9f))
+        assertTrue("${fast.bpm}", listOf(86f, 172f).any { kotlin.math.abs(fast.bpm!! - it) < 4f })
+        assertEquals(172f, com.ivor.ivormusic.data.crate.paceOf(fast, 170f, null)!!.bpm!!, 5f)
+        assertEquals(172f, com.ivor.ivormusic.data.crate.paceOf(fast.copy(energy = 0.9f), null, null)!!.bpm!!, 5f)
     }
 
     @Test fun `loud and busy is more energy than quiet and still`() {

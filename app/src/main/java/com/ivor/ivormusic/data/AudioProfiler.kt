@@ -321,11 +321,14 @@ object AudioProfiler {
         for (sample in audio.samples) sum += (sample * sample).toDouble()
         val rms = sqrt(sum / audio.samples.size.coerceAtLeast(1))
         val loudness = ((20.0 * kotlin.math.log10(rms.coerceAtLeast(1e-6)) + QUIET_DB) / (QUIET_DB - LOUD_DB)).coerceIn(0.0, 1.0)
-        val flux = spectralFlux(audio.samples, audio.sampleRate, audio.envelope.size)
-        val struck = ((flux.average() - STILL_FLUX) / (BUSY_FLUX - STILL_FLUX)).coerceIn(0.0, 1.0)
+        val attack = spectralFlux(audio.samples, audio.sampleRate, audio.envelope.size).average()
+        val struck = ((attack - STILL_FLUX) / (BUSY_FLUX - STILL_FLUX)).coerceIn(0.0, 1.0)
+        // Attacks are scaled to each other before the beat is looked for, so a
+        // held note's own ripple would come out as a perfect one.
+        val beaten = attack >= NOTHING_STRUCK
         return com.ivor.ivormusic.data.crate.SongPace(
-            bpm = rhythm.bpm,
-            sure = rhythm.confidence,
+            bpm = rhythm.bpm.takeIf { beaten },
+            sure = if (beaten) rhythm.confidence else 0f,
             energy = (0.5 * loudness + 0.5 * struck).toFloat(),
         )
     }
@@ -831,6 +834,7 @@ object AudioProfiler {
     private const val QUIET_DB = 28.0
     private const val LOUD_DB = 9.0
     private const val STILL_FLUX = 0.02
+    private const val NOTHING_STRUCK = 0.01
     private const val BUSY_FLUX = 0.17
 
     private const val SILENCE_PROBE_SAMPLE_US = 400_000L

@@ -4,8 +4,6 @@
     <string name="aidj_title">AI DJ</string>
     <string name="aidj_tab_label">AI DJ</string>
     <string name="aidj_intro">The DJ plays from songs picked for you ahead of time, and talks between them.</string>
-    <string name="aidj_configured">Ready</string>
-    <string name="aidj_not_configured">API key needed</string>
     <string name="aidj_api_key_label">Google AI API key</string>
     <string name="aidj_api_key_hint">Paste your API key</string>
     <string name="aidj_api_key_set_placeholder">Key saved — paste a new one to replace it</string>
@@ -21,10 +19,7 @@
     <string name="aidj_privacy_note">Your key stays on this device. Titles and artists from your library go to Google\u2019s API when your DJ\u2019s songs are topped up, or when you ask the DJ for something.</string>
     <string name="aidj_generating">The DJ is digging through your crates\u2026</string>
     <string name="aidj_generate">Generate mix</string>
-    <string name="aidj_regenerate">Regenerate</string>
     <string name="aidj_new_mix">New mix</string>
-    <string name="aidj_pool_size">%1$d songs in the crates</string>
-    <string name="aidj_play">Play</string>
     <string name="aidj_save_playlist">Save as playlist</string>
     <string name="aidj_provider">Provider</string>
     <string name="aidj_provider_sub">Choose your AI provider</string>
@@ -47,9 +42,6 @@
     <string name="aidj_usage_total">Total Consumption</string>
     <string name="aidj_usage_detail">%1$d tokens tracking\nPrompt: %2$d | Output: %3$d</string>
     <string name="aidj_usage_clear">Clear Logs</string>
-    <string name="aidj_voice_intro_title">AI DJ</string>
-    <string name="aidj_home_card_sub">Your mix, introduced track by track. Tap the emblem for a fresh one.</string>
-    <string name="aidj_home_card_loading">The DJ is building your mix\u2026</string>
     <string name="aidj_voice_label">DJ voice</string>
     <string name="aidj_voice_note">Natural AI voices use your Google AI key. Without one, the device voice is used instead.</string>
     <string name="aidj_voice_test_title">Test voice models</string>

@@ -287,8 +287,9 @@ class CarBrowseTest {
     @Test fun `no set today still plays music`() = runBlocking {
         val phone = Phone(today = null, past = emptyList())
         val rows = phone.open("DJ")
-        assertEquals(listOf("Make a set"), rows.map { it.mediaMetadata.title.toString() })
-        assertTrue(phone.tree.queueFor(rows.single().mediaId)!!.shuffle)
+        assertEquals("Make a set", rows.first().mediaMetadata.title.toString())
+        assertTrue(phone.tree.queueFor(rows.first().mediaId)!!.shuffle)
+        assertEquals(4, rows.count { it.group() == "Turn the music" })
     }
 
     @Test fun `ids carry their list`() {
