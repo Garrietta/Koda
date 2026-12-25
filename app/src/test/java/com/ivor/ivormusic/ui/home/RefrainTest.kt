@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
@@ -212,12 +213,38 @@ class RefrainTest {
         assertEquals(5, next.size)
     }
 
-    @Test fun `without the DJ only what works without it is offered`() {
+    @Test fun `every way to turn the music is there for everybody`() {
         playing = song("now")
         stage()
-        compose.onNodeWithText("More like this").performClick()
-        assertEquals(DjSteer.MORE_LIKE_THIS, steered)
-        compose.onNodeWithText("Slower").assertDoesNotExist()
+        for ((words, steer) in listOf(
+            "More like this" to DjSteer.MORE_LIKE_THIS, "Something new" to DjSteer.SURPRISE, "Slower" to DjSteer.SLOWER, "Faster" to DjSteer.FASTER,
+        )) {
+            compose.onNodeWithText(words).performScrollTo().performClick()
+            assertEquals(steer, steered)
+        }
+    }
+
+    @Test fun `a turn is said for a moment and then the page goes back to what is next`() {
+        playing = song("now")
+        stage()
+        compose.onNodeWithText("Next").assertExists()
+        turned = com.ivor.ivormusic.ui.player.PlayerViewModel.DjTurned(DjSteer.SLOWER, 84, 1)
+        compose.waitForIdle()
+        compose.onNodeWithText("Slower, around 84 BPM").assertExists()
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Next").assertExists()
+        // One nobody knows the tempo of says no number.
+        turned = com.ivor.ivormusic.ui.player.PlayerViewModel.DjTurned(DjSteer.FASTER, null, 2)
+        compose.waitForIdle()
+        compose.onNodeWithText("Faster from here").assertExists()
+    }
+
+    @Test fun `when there is no answer the page says why`() {
+        playing = song("now")
+        trouble = "Still learning how fast your songs are."
+        stage()
+        compose.onNodeWithText("Still learning how fast your songs are.").assertExists()
     }
 
     @Test fun `the end of the queue offers a way on`() {

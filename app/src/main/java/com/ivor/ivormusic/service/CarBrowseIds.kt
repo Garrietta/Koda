@@ -1,5 +1,6 @@
 package com.ivor.ivormusic.service
 
+import com.ivor.ivormusic.data.DjSteer
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -39,6 +40,7 @@ internal object CarBrowseIds {
     /** Rows that play something by themselves. */
     const val DJ_TODAY = "AIDJ"
     const val DJ_SET_PREFIX = "AIDJ_SET_"
+    private const val DJ_TURN_PREFIX = "AIDJ_TURN_"
     private const val SHUFFLE_PREFIX = "SHUFFLE|"
     private const val OLD_LIKED_SHUFFLE = "LIKED_SHUFFLE"
 
@@ -59,6 +61,12 @@ internal object CarBrowseIds {
     fun song(listId: String, index: Int, songId: String): String = "$listId$SEPARATOR$index$SEPARATOR$songId"
 
     fun shuffle(listId: String): String = SHUFFLE_PREFIX + listId
+
+    /** The row that turns the music [steer]'s way. */
+    fun turn(steer: DjSteer): String = DJ_TURN_PREFIX + steer.name
+
+    fun turnOf(mediaId: String): DjSteer? =
+        if (!mediaId.startsWith(DJ_TURN_PREFIX)) null else DjSteer.entries.firstOrNull { it.name == mediaId.removePrefix(DJ_TURN_PREFIX) }
 
     /** The list a shuffle row plays, or null for any other id. */
     fun shuffledList(mediaId: String): String? = when {

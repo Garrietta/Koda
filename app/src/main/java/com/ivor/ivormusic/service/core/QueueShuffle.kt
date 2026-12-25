@@ -28,18 +28,21 @@ class QueueShuffle {
     /**
      * Shuffle [timeline] with the song at [currentIndex] first and every other
      * song after it, those not heard lately ([isRecent]) ahead of those that
-     * were. Returns the timeline to play; a no-op if already on.
+     * were, and one artist's songs ([artistOf]) kept apart where there are
+     * others to put between them. Returns the timeline to play; a no-op if
+     * already on.
      */
     fun turnOn(
         timeline: List<String>,
         currentIndex: Int,
         isRecent: (String) -> Boolean,
         random: Random,
+        artistOf: (String) -> String? = { null },
     ): List<String> {
         if (isOn) return timeline
         unshuffled = timeline.toMutableList()
         known = timeline
-        return shuffled(timeline, currentIndex, isRecent, random).also { known = it }
+        return shuffled(timeline, currentIndex, isRecent, random, artistOf).also { known = it }
     }
 
     /**
@@ -112,9 +115,10 @@ class QueueShuffle {
         currentIndex: Int,
         isRecent: (String) -> Boolean,
         random: Random,
+        artistOf: (String) -> String? = { null },
     ): List<String> {
         unshuffled = timeline.toMutableList()
-        return shuffled(timeline, currentIndex, isRecent, random).also { known = it }
+        return shuffled(timeline, currentIndex, isRecent, random, artistOf).also { known = it }
     }
 
     private fun shuffled(
@@ -122,6 +126,7 @@ class QueueShuffle {
         currentIndex: Int,
         isRecent: (String) -> Boolean,
         random: Random,
+        artistOf: (String) -> String?,
     ): List<String> {
         val opening = timeline.getOrNull(currentIndex)
         val fresh = ArrayList<String>(timeline.size)
@@ -136,6 +141,29 @@ class QueueShuffle {
         // not-recent first, rotates through a playlist instead of resampling it.
         java.util.Collections.shuffle(fresh, random)
         java.util.Collections.shuffle(recent, random)
-        return listOfNotNull(opening) + fresh + recent
+        return spread(listOfNotNull(opening) + fresh + recent, artistOf)
+    }
+
+    /**
+     * [order] with no artist straight after themselves, as far as the songs
+     * allow. Chance puts two of them together often enough to sound broken. The
+     * song that would have followed is changed for the next one by somebody
+     * else a little further on, so the order stays as random as it was, and a
+     * list by one artist is left alone.
+     */
+    private fun spread(order: List<String>, artistOf: (String) -> String?): List<String> {
+        val out = ArrayList(order)
+        for (index in 1 until out.size) {
+            val before = artistOf(out[index - 1]) ?: continue
+            if (artistOf(out[index]) != before) continue
+            val other = (index + 1 until minOf(out.size, index + SPREAD_REACH)).firstOrNull { artistOf(out[it]) != before } ?: continue
+            java.util.Collections.swap(out, index, other)
+        }
+        return out
+    }
+
+    private companion object {
+        /** How far ahead to look for somebody else, which keeps songs heard lately from being pulled far forward. */
+        const val SPREAD_REACH = 24
     }
 }

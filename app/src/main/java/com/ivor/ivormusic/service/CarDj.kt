@@ -5,8 +5,11 @@ import com.ivor.ivormusic.data.AiDjMix
 import com.ivor.ivormusic.data.AiDjRepository
 import com.ivor.ivormusic.data.crate.CrateDj
 import com.ivor.ivormusic.data.DjPastSet
+import com.ivor.ivormusic.data.DjSteer
 import com.ivor.ivormusic.data.DjVoiceRepository
 import com.ivor.ivormusic.data.Song
+import com.ivor.ivormusic.data.StatsRepository
+import com.ivor.ivormusic.data.crate.Course
 import com.ivor.ivormusic.data.djRecentPool
 import com.ivor.ivormusic.data.PlayHistoryEntry
 import com.ivor.ivormusic.util.KLog
@@ -27,6 +30,9 @@ internal interface CarDj {
     /** Today's set, or with none one put together now from the songs already picked for the listener. */
     suspend fun todayOrNew(): AiDjMix?
 
+    /** Songs that turn the music from the one playing, with what the DJ says of it. Empty when it has no answer. */
+    suspend fun turn(steer: DjSteer): List<Song>
+
     /**
      * [mix] as a queue. Only voice lines already recorded are in it: saying
      * the rest would keep the car waiting for every line of the set.
@@ -39,12 +45,16 @@ internal class StoredCarDj(
     private val scope: CoroutineScope,
     private val history: suspend () -> List<PlayHistoryEntry>,
     private val liked: suspend () -> List<Song>,
+    private val playing: suspend () -> Song?,
 ) : CarDj {
     // Read through a fresh instance each time: the app's own screens save
     // sets through theirs.
     private fun repository() = AiDjRepository(context)
     private val crateDj by lazy { CrateDj(context) }
     private var making: Deferred<AiDjMix?>? = null
+
+    /** Which way the last turn went, so that Slower again is slower still. */
+    private var course: Course? = null
 
     override suspend fun isSetUp(): Boolean = crateDj.isReady() || repository().getApiKey().isNotBlank()
 
@@ -78,11 +88,21 @@ internal class StoredCarDj(
         return withTimeoutOrNull(MAKE_WAIT_MS) { work.await() }
     }
 
+    override suspend fun turn(steer: DjSteer): List<Song> {
+        val song = playing()?.takeIf { !it.id.startsWith(StatsRepository.DJ_INTRO_ID_PREFIX) }
+        val turn = crateDj.turn(steer, song, setOfNotNull(song?.id), last = course, count = TURN_SONGS) ?: return emptyList()
+        course = turn.course
+        return queueOf(turn.mix)
+    }
+
     override suspend fun queueOf(mix: AiDjMix): List<Song> =
         if (repository().isDjVoiceOn()) DjVoiceRepository(context).buildQueueWithIntros(mix, synthesizeMissing = false)
         else mix.tracks.map { it.song }
 
     private companion object {
         const val MAKE_WAIT_MS = 12_000L
+
+        /** Nobody adds to the queue while the phone's screen is off, so a drive's worth goes in at once. */
+        const val TURN_SONGS = 40
     }
 }

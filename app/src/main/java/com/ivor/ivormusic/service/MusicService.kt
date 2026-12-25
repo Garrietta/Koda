@@ -136,6 +136,7 @@ class MusicService : MediaLibraryService() {
             scope = resolveScope,
             history = { statsRepository.loadHistory() },
             liked = { withContext(Dispatchers.Main) { browseTree.songsOf(CarBrowseIds.LIKED) } },
+            playing = { withContext(Dispatchers.Main) { player.currentMediaItem?.toMusicQueueItem()?.song } },
         )
     }
 
@@ -1152,7 +1153,7 @@ class MusicService : MediaLibraryService() {
             val keys = player.occurrenceKeys()
             when {
                 shuffleModeEnabled && !queueShuffle.isOn -> arrangeQueueSoon(
-                    queueShuffle.turnOn(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random())
+                    queueShuffle.turnOn(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random(), artistOf(keys))
                 )
                 !shuffleModeEnabled && queueShuffle.isOn -> arrangeQueueSoon(queueShuffle.turnOff(keys))
             }
@@ -1916,7 +1917,7 @@ class MusicService : MediaLibraryService() {
         }
         if (queueShuffle.follow(keys) && player.shuffleModeEnabled) {
             arrangeQueueSoon(
-                queueShuffle.reshuffle(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random())
+                queueShuffle.reshuffle(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random(), artistOf(keys))
             )
         }
     }
@@ -1961,12 +1962,26 @@ class MusicService : MediaLibraryService() {
         queueShuffle.follow(player.occurrenceKeys())
     }
 
-    /** Which of [keys] name a song heard lately, for a shuffle that plays those last. */
+    /**
+     * Which of [keys] name a song to play last: one heard lately, or one the
+     * listener keeps leaving early.
+     */
     private fun isRecent(keys: List<String>): (String) -> Boolean {
-        if (recentSongIds.isEmpty()) return { false }
+        val left = com.ivor.ivormusic.data.crate.CrateStore(this).ready()?.songs.orEmpty()
+            .filter { it.entry.skipped >= 2 && it.entry.skipped > it.entry.finished }.mapTo(HashSet()) { it.id }
+        if (recentSongIds.isEmpty() && left.isEmpty()) return { false }
         val mediaIdOf = HashMap<String, String>(keys.size)
         keys.forEachIndexed { index, key -> mediaIdOf[key] = player.getMediaItemAt(index).mediaId }
-        return { key -> mediaIdOf[key] in recentSongIds }
+        return { key -> mediaIdOf[key].let { it in recentSongIds || it in left } }
+    }
+
+    /** Who each of [keys] is by, so a shuffle can keep one artist's songs apart. */
+    private fun artistOf(keys: List<String>): (String) -> String? {
+        val artists = HashMap<String, String>(keys.size)
+        keys.forEachIndexed { index, key ->
+            player.getMediaItemAt(index).mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }?.let { artists[key] = it.lowercase() }
+        }
+        return artists::get
     }
 
     /**

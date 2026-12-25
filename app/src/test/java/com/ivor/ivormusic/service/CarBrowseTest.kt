@@ -69,6 +69,7 @@ class CarBrowseTest {
         var today: AiDjMix? = set("Morning drive", "a1", "a2"),
         var past: List<DjPastSet> = listOf(DjPastSet("Late night", 42L, set("Late night", "p1", "p2").tracks)),
         var progress: Map<String, EpisodeProgress> = emptyMap(),
+        var turns: Boolean = true,
     ) {
         val told = java.util.Collections.synchronizedList(mutableListOf<String>())
         val history = (1..8).flatMap { n ->
@@ -103,6 +104,8 @@ class CarBrowseTest {
                             override suspend fun today() = today
                             override suspend fun pastSets() = past
                             override suspend fun todayOrNew() = today
+                            override suspend fun turn(steer: com.ivor.ivormusic.data.DjSteer) =
+                                if (turns) listOf(song("${steer.name.lowercase()}-1"), song("${steer.name.lowercase()}-2")) else emptyList()
                             override suspend fun queueOf(mix: AiDjMix) = mix.tracks.map { it.song }
                         }
                     },
@@ -167,6 +170,17 @@ class CarBrowseTest {
         assertTrue(seen.any { it == "Car > Library > Road trip > Song l1" })
         assertTrue(seen.any { it == "Car > Podcasts > Long Talks > f2 episode 1" })
         assertTrue(seen.any { it == "Car > AI DJ > Late night" })
+        assertTrue(seen.any { it == "Car > AI DJ > Slower" })
+    }
+
+    @Test fun `slower and faster are a tap away in the car`() = runBlocking {
+        val rows = Phone().open("DJ").filter { it.group() == "Turn the music" }
+        assertEquals(listOf("Slower", "Faster", "Something new", "More like this"), rows.map { it.mediaMetadata.title.toString() })
+        val queue = Phone().tree.queueFor(rows[0].mediaId)!!
+        assertEquals(listOf("slower-1", "slower-2"), queue.songs.map { it.id })
+        assertTrue(queue.djMix)
+        // With no answer to give, the day's set is better than silence.
+        assertEquals(listOf("a1", "a2"), Phone(turns = false).tree.queueFor(rows[0].mediaId)!!.songs.map { it.id })
     }
 
     @Test fun `a car shows four tabs and none is folded away`() = runBlocking {

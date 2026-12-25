@@ -77,7 +77,7 @@ internal class ListenSignals(private val report: Report) {
             settled = true
             report.settled(now)
         }
-        val uri = item?.localConfiguration?.uri
+        val uri = item?.localConfiguration?.uri?.takeUnless { it.toString().startsWith(MusicStreamResolver.PLACEHOLDER_PREFIX) }
         if (!measured && ticksPlayed >= SETTLED_TICKS && positionMs >= MEASURE_FROM_MS && uri != null && durationMs > 0L) {
             measured = true
             report.underWay(now, uri, durationMs, positionMs)

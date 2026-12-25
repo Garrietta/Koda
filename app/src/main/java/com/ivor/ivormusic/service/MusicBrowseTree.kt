@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.ivor.ivormusic.R
 import com.ivor.ivormusic.data.AiDjMix
+import com.ivor.ivormusic.data.DjSteer
 import com.ivor.ivormusic.data.DownloadedPlaylist
 import com.ivor.ivormusic.data.EpisodeProgress
 import com.ivor.ivormusic.data.EpisodeProgressRepository
@@ -287,6 +288,10 @@ internal class MusicBrowseTree(
         if (mediaId == CarBrowseIds.DJ_TODAY) {
             // No set to be had is not a reason to answer a tap with silence.
             return sources.dj().todayOrNew()?.let { djQueue(it) } ?: likedShuffle()
+        }
+        CarBrowseIds.turnOf(mediaId)?.let { steer ->
+            return sources.dj().turn(steer).takeIf { it.isNotEmpty() }?.let { BrowseQueue(it, djMix = true) }
+                ?: queueFor(CarBrowseIds.DJ_TODAY)
         }
         if (mediaId.startsWith(CarBrowseIds.DJ_SET_PREFIX)) {
             val madeAt = mediaId.removePrefix(CarBrowseIds.DJ_SET_PREFIX).toLongOrNull()
@@ -626,6 +631,14 @@ internal class MusicBrowseTree(
             // Never a dead end: the tab says what is missing and still plays music.
             else -> add(action(CarBrowseIds.shuffle(CarBrowseIds.LIKED), text(R.string.car_shuffle_liked), text(R.string.car_dj_set_up), "liked"))
         }
+        part("turns") {
+            if (today != null || sources.dj().isSetUp()) {
+                add(turnRow(DjSteer.SLOWER, R.string.listen_dj_slower, "slower"))
+                add(turnRow(DjSteer.FASTER, R.string.listen_dj_faster, "faster"))
+                add(turnRow(DjSteer.SURPRISE, R.string.refrain_new, "recommended"))
+                add(turnRow(DjSteer.MORE_LIKE_THIS, R.string.listen_dj_more, "repeat"))
+            }
+        }
         part("past sets") {
             sources.dj().pastSets().forEach { add(djEntry(CarBrowseIds.DJ_SET_PREFIX + it.madeAt, it.mix, R.string.car_dj_past)) }
         }
@@ -775,6 +788,9 @@ internal class MusicBrowseTree(
 
     private fun shuffleRow(listId: String, subtitle: String? = null): MediaItem =
         action(CarBrowseIds.shuffle(listId), text(R.string.car_shuffle), subtitle, "shuffle")
+
+    private fun turnRow(steer: DjSteer, label: Int, tile: String): MediaItem =
+        action(CarBrowseIds.turn(steer), text(label), null, tile, R.string.car_dj_turn)
 
     private fun djEntry(mediaId: String, mix: AiDjMix, group: Int): MediaItem =
         action(mediaId, mix.title.ifBlank { text(R.string.car_dj) }, text(R.string.car_dj_set_sub, songCount(mix.tracks.size)), "dj", group)

@@ -23,6 +23,7 @@
     <string name="car_group_songs">Songs</string>
     <string name="car_dj_today">Today</string>
     <string name="car_dj_past">Past sets</string>
+    <string name="car_dj_turn">Turn the music</string>
     <string name="car_dj_set_sub">AI DJ set, %1$s</string>
     <string name="car_dj_make">Make a set</string>
     <string name="car_dj_make_sub">From songs picked for you</string>
