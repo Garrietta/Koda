@@ -90,7 +90,7 @@ object SongPaceStore {
             val loudness = TrackLoudnessStore.loudnessDb(context, id)?.let(::energyFromLoudness)
             val opening = profiles.peek(id)?.takeIf { it.bpm != null && it.tempoConfidence >= OPENING_SURE }
             val pace = when {
-                opening != null -> SongPace(opening.bpm, opening.tempoConfidence, measured?.energy ?: loudness)
+                opening != null -> SongPace(opening.bpm, OPENING_COUNTS, measured?.energy ?: loudness)
                 measured != null -> measured
                 loudness != null -> SongPace(energy = loudness)
                 else -> return@mapNotNull null
@@ -99,8 +99,13 @@ object SongPaceStore {
         }.toMap()
     }
 
-    /** AutoMix hears fifteen seconds of an opening, which often has no beat yet. */
+    /**
+     * AutoMix hears fifteen seconds of an opening, which often has no beat yet,
+     * and listens for something else: where to lay one song over another. What
+     * it made of the tempo will do until the song itself has been listened to.
+     */
     private const val OPENING_SURE = 0.3f
+    private const val OPENING_COUNTS = 0.2f
 
     /** [db] is a song's loudness against YouTube's target: about 5 for a loud record, -10 for a quiet one. */
     internal fun energyFromLoudness(db: Float): Float = ((db + 13f) / 19f).coerceIn(0.05f, 0.95f)

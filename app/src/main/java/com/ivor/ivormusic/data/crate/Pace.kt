@@ -64,6 +64,12 @@ internal fun feltBpm(bpm: Float, energy: Float?): Float {
         ?.first ?: bpm
 }
 
+/** A beat this faint may be another rhythm's, so its tempo is only one opinion among others. */
+internal const val FAINT = 0.25f
+
+/** A pace this sure has a tempo worth naming, and worth holding other songs to. */
+internal const val SURE_TEMPO = 0.5f
+
 /**
  * One pace out of what the phone measured and what it was told. The phone is
  * exact but can be an octave out; the other way round for a tempo recalled by
@@ -79,10 +85,10 @@ internal fun paceOf(measured: SongPace?, toldBpm: Float?, toldEnergy: Float?): P
             val nearest = listOf(heard, heard / 2f, heard * 2f).minBy { abs(octaves(toldBpm, it)) }
             if (abs(octaves(toldBpm, nearest)) <= SAME_TEMPO) nearest to 0.95f
             // They name different tempi: the phone's, unless its beat was faint.
-            else if (measured.sure >= 0.3f) feltBpm(heard, energy) to 0.65f
+            else if (measured.sure >= FAINT) feltBpm(heard, energy) to 0.65f
             else toldBpm to 0.5f
         }
-        heard != null -> feltBpm(heard, energy) to (0.45f + measured.sure).coerceAtMost(0.85f)
+        heard != null -> feltBpm(heard, energy) to if (measured.sure < FAINT) 0.4f else (0.45f + measured.sure).coerceAtMost(0.85f)
         toldBpm != null -> toldBpm to 0.6f
         else -> null to 0f
     }

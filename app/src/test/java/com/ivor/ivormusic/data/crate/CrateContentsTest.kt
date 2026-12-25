@@ -126,6 +126,20 @@ class CrateContentsTest {
         assertFalse(left.withKnown(history + play("n", 0) + play("n", 1), emptyList(), emptyList(), emptyList(), now).songs.single { it.id == "n" }.isNew)
     }
 
+    @Test fun `what the AI made of the listener still counts when it is not there to ask`() {
+        fun fits(portrait: TastePortrait?): Map<String, Double> {
+            val found = listOf("a" to "neo soul", "b" to "synth pop", "c" to "death metal")
+                .map { (id, genre) -> CrateSong(song(id), CrateSource.NEAR, near = mapOf("x" to 4), genre = genre) }
+            val reading = CrateReading(TasteCrate(songs = found, portrait = portrait))
+            return found.associate { it.id to reading[it.id]!!.fit }
+        }
+        val without = fits(null)
+        assertEquals(1, without.values.toSet().size)
+        val with = fits(TastePortrait("Late-night grooves.", core = listOf("soul"), edges = listOf("synth pop"), avoid = listOf("metal")))
+        assertTrue("$with", with["a"]!! > with["b"]!! && with["b"]!! > with["c"]!!)
+        assertTrue("$with", with["a"]!! > without["a"]!! && with["c"]!! < without["c"]!! * 0.6)
+    }
+
     @Test fun `a full crate keeps the best of it`() {
         val base = TasteCrate().withKnown(history, emptyList(), emptyList(), emptyList(), now)
         val many = base.withNeighbours("a", List(30) { song("near$it") }, now)
