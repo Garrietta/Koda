@@ -70,14 +70,22 @@ internal fun readAsk(request: String): AskReading {
     )
 }
 
+/** With this many songs that are all of what was asked for, those that are half of it are left out. */
+private const val WHOLE_ENOUGH = 10
+
 /**
  * The crate's answers to [ask], best first. A name or a kind of music it asks
  * for has to be there: "jazz" is not answered with whatever is merely calm.
  */
 internal fun answersTo(reading: CrateReading, ask: AskReading): List<String> {
     val paceWords = CALM + LOW + LIVELY + FAST
-    val names = ask.words.filter { it !in paceWords || it == "jazz" }
+    val names = ask.words.filter { it !in paceWords || it == "jazz" }.map(::withoutAccents)
     val phrase = names.joinToString(" ")
+    val hits = if (names.isEmpty()) emptyMap() else reading.songs.associate { read ->
+        val about = withoutAccents(listOfNotNull(read.genre, read.entry.mood, read.entry.song.artist).joinToString(" ").lowercase())
+        read.id to if (about.contains(phrase)) 1.0 else names.count { about.contains(it) }.toDouble() / names.size
+    }
+    val least = if (hits.values.count { it >= 1.0 } >= WHOLE_ENOUGH) 1.0 else 0.5
     fun score(read: CrateReading.Read): Double {
         val entry = read.entry
         if (ask.newOnly && !entry.isNew) return 0.0
@@ -85,12 +93,8 @@ internal fun answersTo(reading: CrateReading, ask: AskReading): List<String> {
         if (ask.years != null && (entry.year == null || entry.year !in ask.years)) return 0.0
         var score = 0.4
         if (names.isNotEmpty()) {
-            val about = listOfNotNull(entry.genre, entry.mood, entry.song.artist).joinToString(" ").lowercase()
-            val hit = when {
-                phrase.isNotBlank() && about.contains(phrase) -> 1.0
-                else -> names.count { about.contains(it) }.toDouble() / names.size
-            }
-            if (hit < 0.5) return 0.0
+            val hit = hits.getValue(read.id)
+            if (hit < least) return 0.0
             score += hit
         }
         if (ask.place != null) {

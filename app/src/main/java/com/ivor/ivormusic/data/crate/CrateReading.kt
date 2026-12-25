@@ -6,9 +6,10 @@ import kotlin.math.exp
 /**
  * A crate with the sums done: every song's pace and fit, and where its pace
  * falls among the rest. Built once when the crate changes, on a background
- * thread, so picking from it is only comparing numbers.
+ * thread, so picking from it is only comparing numbers. [sounds] is what is
+ * known about artists whose songs nothing is known about.
  */
-class CrateReading(val crate: TasteCrate) {
+class CrateReading(val crate: TasteCrate, private val sounds: ArtistSounds = ArtistSounds.NONE) {
 
     /** One song with everything the picker compares it by. */
     class Read(
@@ -17,6 +18,8 @@ class CrateReading(val crate: TasteCrate) {
         val fit: Double,
         val pace: Pace?,
         val artist: String,
+        /** What kind of music it is: as it was described, or as its artist usually plays. In lower case. */
+        val genre: String?,
     ) {
         /** Its pace as a place among this listener's songs: 0 the calmest, 1 the liveliest. Null when unknown. */
         var place: Float? = null
@@ -24,21 +27,31 @@ class CrateReading(val crate: TasteCrate) {
         val id: String get() = entry.id
     }
 
+    private val energies = Ranks(crate.songs.mapNotNull { it.measured?.energy })
+    private val toldEnergies = Ranks(crate.songs.mapNotNull { it.toldEnergy })
+    private val loveById: Map<String, Float> = crate.songs.associate { it.id to it.love }
+
+    /** A song with what has to be known of it before it can be compared with the others. */
+    private class Own(val song: CrateSong, val artist: String, val genre: String?, val pace: Pace?)
+
+    private val own: List<Own> = crate.songs.map { song ->
+        Own(song, artistKey(song.song.artist), (song.genre ?: sounds.of(song.song.artist)?.genre)?.lowercase(), ownPace(song))
+    }
+
     /** What the crate says about each genre, 0 to 1, from the songs the listener plays. */
     private val genreLove: Map<String, Double> = run {
         val sums = HashMap<String, Double>()
-        for (song in crate.songs) {
-            if (song.isNew) continue
-            val genre = song.genre?.lowercase() ?: continue
-            sums.merge(genre, (song.love + if (song.liked) 0.3f else 0.05f).toDouble(), Double::plus)
+        for (one in own) {
+            if (one.song.isNew || one.genre == null) continue
+            sums.merge(one.genre, (one.song.love + if (one.song.liked) 0.3f else 0.05f).toDouble(), Double::plus)
         }
         val most = sums.values.maxOrNull() ?: return@run emptyMap()
         sums.mapValues { (_, sum) -> sum / most }
     }
 
-    private val energies = Ranks(crate.songs.mapNotNull { it.measured?.energy })
-    private val toldEnergies = Ranks(crate.songs.mapNotNull { it.toldEnergy })
-    private val loveById: Map<String, Float> = crate.songs.associate { it.id to it.love }
+    // How an artist, or a genre, sounds here: the middle one of its songs whose tempo is known.
+    private val byArtist: Map<String, Pace> = usual(2) { it.artist.ifBlank { null } }
+    private val byGenre: Map<String, Pace> = usual(3) { it.genre }
 
     val songs: List<Read>
     private val byId: Map<String, Read>
@@ -47,27 +60,13 @@ class CrateReading(val crate: TasteCrate) {
     private val levels: FloatArray
 
     init {
-        val own = crate.songs.map { it to ownPace(it) }
-        // What an artist or a genre usually sounds like stands in for a song
-        // nobody has measured yet, and says itself that it is a guess.
-        fun usual(key: (CrateSong) -> String?): Map<String, Pace> = own
-            .mapNotNull { (song, pace) -> key(song)?.let { k -> pace?.let { k to it } } }
-            .groupBy({ it.first }, { it.second })
-            .filterValues { it.size >= 2 }
-            .mapValues { (_, paces) ->
-                val middle = paces.sortedBy { it.level }[paces.size / 2]
-                middle.copy(sure = 0.22f)
-            }
-        val byArtist = usual { artistKey(it.song.artist).ifBlank { null } }
-        val byGenre = usual { it.genre?.lowercase() }
-        songs = own.map { (song, pace) ->
-            val artist = artistKey(song.song.artist)
+        songs = own.map { one ->
             Read(
-                entry = song,
-                fit = fitOf(song, artist),
-                pace = pace ?: byArtist[artist] ?: song.genre?.lowercase()?.let(byGenre::get)?.copy(sure = 0.18f)
-                    ?: paceFromTitle(song.song.title),
-                artist = artist,
+                entry = one.song,
+                fit = fitOf(one.song, one.artist, one.genre),
+                pace = settled(one.pace, one.artist, one.genre, one.song.song),
+                artist = one.artist,
+                genre = one.genre,
             )
         }
         byId = songs.associateBy { it.id }
@@ -80,6 +79,35 @@ class CrateReading(val crate: TasteCrate) {
 
     val fresh: Int = crate.songs.count { it.isNew }
 
+    private fun usual(least: Int, key: (Own) -> String?): Map<String, Pace> = own
+        .filter { it.pace?.bpm != null }
+        .groupBy(key)
+        .mapNotNull { (name, songs) ->
+            if (name == null || songs.size < least) null
+            else name to songs.map { it.pace!! }.sortedBy { it.level }[songs.size / 2].copy(sure = 0.24f)
+        }.toMap()
+
+    /**
+     * [pace], as far as it is known, or what stands in for it: the artist's
+     * other songs, what the artist usually sounds like, others of the genre, or
+     * a word in the title. All of those say themselves that they are guesses.
+     */
+    private fun settled(pace: Pace?, artist: String, genre: String?, song: Song): Pace? {
+        if (pace?.bpm != null) return pace
+        val inTitle = paceFromTitle(song.title)
+        val guess = (byArtist[artist] ?: sounds.of(song.artist)?.pace ?: genre?.let(byGenre::get)?.copy(sure = 0.18f))
+            // "Acoustic" or "Remix" says how this one differs from their others.
+            ?.let { usual -> if (inTitle == null) usual else usual.copy(level = (usual.level + inTitle.level) / 2) }
+            ?: inTitle
+        return when {
+            pace == null -> guess
+            guess == null -> pace
+            // Loudness alone says little about pace, and an artist's usual sound
+            // little about this song. They are wrong in different ways.
+            else -> pace.copy(level = (pace.level + guess.level) / 2)
+        }
+    }
+
     operator fun get(songId: String?): Read? = songId?.let(byId::get)
 
     /** The pace of a song that may not be in the crate, from what was [measured] of it or from its artist's others. */
@@ -87,12 +115,8 @@ class CrateReading(val crate: TasteCrate) {
         if (song == null) return null
         val known = this[song.id]
         val direct = measured?.let { paceOf(withRank(it), known?.entry?.toldBpm, known?.entry?.toldEnergy) }
-        if (direct != null) return direct
-        if (known?.pace != null) return known.pace
-        val artist = artistKey(song.artist)
-        return songs.asSequence().filter { it.artist == artist }.mapNotNull { it.pace }.toList()
-            .takeIf { it.isNotEmpty() }?.let { it.sortedBy(Pace::level)[it.size / 2].copy(sure = 0.2f) }
-            ?: paceFromTitle(song.title)
+        if (direct == null && known?.pace != null) return known.pace
+        return settled(direct, artistKey(song.artist), known?.genre ?: sounds.of(song.artist)?.genre?.lowercase(), song)
     }
 
     /** Where [level] falls among this listener's songs, 0 to 1. */
@@ -114,7 +138,7 @@ class CrateReading(val crate: TasteCrate) {
      * stands beside and how near, whether they play its artist, what its genre
      * means to them, and what the AI thought - whichever of these are known.
      */
-    private fun fitOf(song: CrateSong, artist: String): Double {
+    private fun fitOf(song: CrateSong, artist: String, genre: String?): Double {
         val artistLove = crate.artists[artist]?.toDouble() ?: 0.0
         val left = when {
             song.skipped == 0 -> 1.0
@@ -139,7 +163,7 @@ class CrateReading(val crate: TasteCrate) {
             count(1.0 - exp(-votes * 0.75), 0.5)
         }
         song.toldFit?.let { count(it.toDouble(), 0.4) }
-        song.genre?.lowercase()?.let { count(genreLove[it] ?: 0.25, 0.15) }
+        genre?.let { count(genreLove[it] ?: 0.25, 0.15) }
         count(artistLove, if (artistLove > 0.0) 0.3 else 0.08)
         return (sum / weight).coerceIn(0.05, 1.0) * left
     }

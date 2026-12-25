@@ -1169,6 +1169,7 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
         djBuildJob?.cancel()
         _djError.value = null
         _steering.value = steer
+        val from = android.os.SystemClock.elapsedRealtime()
         steerJob = viewModelScope.launch {
             try {
                 val song = songOnNow()
@@ -1189,6 +1190,7 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
                 if (keepSong && (isPlayerCleared || songOnNow()?.id != song?.id)) return@launch
                 follow(turn, heard, tired, recent, liked, keepSong)
                 _djTurned.value = DjTurned(steer, turn.bpm, (_djTurned.value?.count ?: 0) + 1)
+                KLog.d("PlayerViewModel", "DJ: ${steer.name}, ${turn.tracks.size} songs in ${android.os.SystemClock.elapsedRealtime() - from} ms")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1391,6 +1393,7 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
         val mine = ++djBuildEpoch
         _djError.value = null
         _djWork.value = DjWork()
+        val from = android.os.SystemClock.elapsedRealtime()
         djBuildJob = viewModelScope.launch {
             try {
                 val before = listOfNotNull(aiDjRepository.reloadCachedMix()?.title) + aiDjRepository.pastSets().map { it.title }
@@ -1405,6 +1408,7 @@ class PlayerViewModel(private val context: Context) : ViewModel() {
                 aiDjRepository.cacheMix(mix)
                 _djSetsMade.value++
                 if (mine == djBuildEpoch) _djWork.value = null
+                KLog.d("PlayerViewModel", "DJ: a new set, ${mix.tracks.size} songs in ${android.os.SystemClock.elapsedRealtime() - from} ms")
                 if (aiDjRepository.isDjVoiceOn()) djVoiceRepository.warmupMix(mix) {}
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

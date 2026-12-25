@@ -5,18 +5,23 @@ import android.content.Context
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ivor.ivormusic.data.AiDjMix
 import com.ivor.ivormusic.data.AiDjRepository
 import com.ivor.ivormusic.data.AiDjTrack
+import com.ivor.ivormusic.data.DjSteer
 import com.ivor.ivormusic.data.EpisodeProgressRepository
 import com.ivor.ivormusic.data.LikedSongsRepository
 import com.ivor.ivormusic.data.PlayHistoryEntry
 import com.ivor.ivormusic.data.PlaylistRepository
 import com.ivor.ivormusic.data.Song
 import com.ivor.ivormusic.data.StatsRepository
+import com.ivor.ivormusic.data.crate.CrateDj
+import com.ivor.ivormusic.data.crate.CrateFiller
+import com.ivor.ivormusic.data.crate.CrateStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -111,6 +116,53 @@ class CarWalkTest {
         controller.transportControls.pause()
         delay(3_000)
         withContext(Dispatchers.Main) { browser.disconnect() }
+    }
+
+    /**
+     * The DJ on a phone with no AI key, timed (tools/phone_walk.py): what each
+     * button answers in the first minute, then the background run that finds
+     * songs and listens for their tempo, then the same buttons again.
+     */
+    @Test fun fillTheDj() = runBlocking {
+        val dj = CrateDj(context)
+        val filler = CrateFiller(context)
+        assertTrue("this phone has no key", AiDjRepository(context).getApiKey().isBlank())
+        val problems = mutableListOf<String>()
+        suspend fun ask(whenever: String) {
+            for (steer in DjSteer.entries) {
+                val from = SystemClock.elapsedRealtime()
+                val turn = dj.turn(steer, songs[3], setOf(songs[3].id))
+                val took = SystemClock.elapsedRealtime() - from
+                Log.i(DJ_TAG, "$whenever, $steer from ${songs[3].title}: ${turn?.tracks?.size ?: "no"} songs in $took ms, ${turn?.bpm} BPM")
+                turn?.tracks?.take(8)?.forEach { Log.i(DJ_TAG, "      ${it.song.title} - ${it.song.artist}") }
+                if (took > 1_500) problems += "$whenever, $steer took $took ms"
+                if (turn == null && whenever == "filled") problems += "$steer had no answer"
+            }
+        }
+        val known = filler.refreshKnown()
+        Log.i(DJ_TAG, "to begin with: ${known.songs.size} songs, ${known.fresh} new, ${known.paced} with a tempo")
+        ask("empty")
+        val from = SystemClock.elapsedRealtime()
+        filler.run(budgetMs = 150_000L, askAi = true, newSet = true)
+        val full = CrateStore(context).current()
+        Log.i(DJ_TAG, "filled in ${(SystemClock.elapsedRealtime() - from) / 1000} s: ${full.songs.size} songs, ${full.fresh} new, ${full.paced} with a tempo, " +
+            "${full.songs.count { it.pace != null }} with a pace, ${full.crate.ready.size} sets waiting")
+        full.songs.filter { it.entry.measured?.bpm != null }.take(20).forEach {
+            Log.i(DJ_TAG, "      ${it.entry.measured?.bpm?.toInt()} BPM, energy ${"%.2f".format(it.entry.measured?.energy ?: -1f)}: ${it.entry.song.title} - ${it.entry.song.artist}")
+        }
+        if (full.fresh < 20) problems += "only ${full.fresh} new songs were found"
+        ask("filled")
+        val began = SystemClock.elapsedRealtime()
+        val set = dj.nextSet()
+        Log.i(DJ_TAG, "a set, ${set?.title}: ${set?.tracks?.size ?: "no"} songs in ${SystemClock.elapsedRealtime() - began} ms")
+        set?.tracks?.take(12)?.forEach { track ->
+            track.djLine?.let { Log.i(DJ_TAG, "      \"$it\"") }
+            Log.i(DJ_TAG, "      ${track.song.title} - ${track.song.artist}")
+        }
+        if (set == null) problems += "no set"
+        CrateStore.writePending()
+        problems.forEach { Log.e(DJ_TAG, "PROBLEM $it") }
+        assertEquals(emptyList<String>(), problems)
     }
 
     @Test fun walk() = runBlocking {
@@ -221,5 +273,6 @@ class CarWalkTest {
 
     private companion object {
         const val TAG = "CarWalk"
+        const val DJ_TAG = "CrateWalk"
     }
 }

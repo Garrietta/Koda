@@ -166,7 +166,7 @@ class CrateDj(context: Context) {
 
     /** Changes the crate for good, or in incognito only for the answer being given: what was asked there is not written down. */
     private suspend fun keep(change: (TasteCrate) -> TasteCrate): CrateReading =
-        if (IncognitoMode.isEnabled(app)) CrateReading(change(store.current().crate)) else store.update(writeNow = true, change = change)
+        if (IncognitoMode.isEnabled(app)) CrateReading(change(store.current().crate), ArtistSounds.of(app)) else store.update(writeNow = true, change = change)
 
     private fun TasteCrate.keeping(key: String, ids: List<String>): TasteCrate =
         copy(asks = (mapOf(key to ids.distinct().take(80)) + asks.filterKeys { it != key }).entries.take(ASKS_KEPT).associate { it.key to it.value })

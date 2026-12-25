@@ -44,6 +44,9 @@ private const val OCTAVE_COST = 0.25f
 
 private fun octaves(from: Float, to: Float): Float = (ln(to / from) / ln(2f))
 
+/** The one number out of a tempo and an energy. */
+internal fun paceLevel(bpm: Float, energy: Float): Float = TEMPO_SHARE * tempoLevel(bpm) + (1 - TEMPO_SHARE) * energy
+
 /** Where [bpm] falls between slow and fast, by ear: equal steps are equal ratios. */
 internal fun tempoLevel(bpm: Float): Float =
     (ln(bpm / SLOWEST_BPM) / ln(FASTEST_BPM / SLOWEST_BPM)).coerceIn(0f, 1f)
@@ -84,7 +87,7 @@ internal fun paceOf(measured: SongPace?, toldBpm: Float?, toldEnergy: Float?): P
         else -> null to 0f
     }
     return when {
-        bpm != null && energy != null -> Pace(bpm, energy, TEMPO_SHARE * tempoLevel(bpm) + (1 - TEMPO_SHARE) * energy, sure)
+        bpm != null && energy != null -> Pace(bpm, energy, paceLevel(bpm, energy), sure)
         bpm != null -> Pace(bpm, null, tempoLevel(bpm), sure * 0.8f)
         energy != null -> Pace(null, energy, energy, 0.4f)
         else -> null

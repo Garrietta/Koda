@@ -45,13 +45,13 @@ internal fun CrateReading.genreShelves(most: Int = 3, perShelf: Int = 9): List<S
         used += left.map { it.id }
         shelves += SubgenreShelf(name, basedOn, left.map { it.entry.song })
     }
-    fresh.filter { it.entry.genre != null }.groupBy { it.entry.genre!!.lowercase() }
+    fresh.filter { it.genre != null }.groupBy { it.genre!! }
         .filterValues { it.size >= SHELF_LEAST }
         .entries.sortedByDescending { (_, reads) -> reads.take(perShelf).sumOf { it.fit } }
         .forEach { (genre, reads) ->
-            val theirs = songs.filter { !it.entry.isNew && it.entry.genre?.lowercase() == genre }
+            val theirs = songs.filter { !it.entry.isNew && it.genre == genre }
                 .sortedByDescending { it.entry.love }.map { it.entry.song.artist }.distinct().take(2)
-            shelf(genre.split(' ').joinToString(" ") { word -> word.replaceFirstChar(Char::uppercase) }, theirs, reads)
+            shelf(genreTitle(genre), theirs, reads)
         }
     if (shelves.size < most) {
         fresh.mapNotNull { read ->
@@ -65,6 +65,16 @@ internal fun CrateReading.genreShelves(most: Int = 3, perShelf: Int = 9): List<S
 }
 
 private const val SHELF_LEAST = 5
+
+private val SHORT_NAMES = Regex("\\b(r&b|edm|idm|ebm|mpb|opm|uk|nyc)\\b")
+
+/** [genre] as the name of a shelf. */
+internal fun genreTitle(genre: String): String =
+    genre.split(' ').joinToString(" ") { word ->
+        word.replace(SHORT_NAMES) { it.value.uppercase() }
+            .replace(Regex("^[a-z]-(?=[a-z])")) { it.value.uppercase() }
+            .replace(Regex("(^|(?<=-))\\p{Ll}")) { it.value.uppercase() }
+    }
 
 /** What the discovery shelves last held, for the profile they were found for. */
 @Serializable

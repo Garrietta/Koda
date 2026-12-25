@@ -472,6 +472,54 @@ def walk(shape):
         print(sh("logcat -d -t 200 | grep -E 'ActivityTaskManager|ActivityManager|lowmemory|Rondo'")[-1500:])
 
 
+def turns(shape):
+    """The DJ with no AI key: each way to turn the music, and a new set, from the tap to the songs having changed."""
+    print(f"\n=== the DJ without a key, {shape}")
+    if not start_playing():
+        print("   nothing would play:", playing())
+    tap("Home", wait=3)
+    names = lambda: [w for w in words() if w.startswith("Play ") and " by " in w]
+    for name, said in (("Slower", "Slower"), ("Faster", "Faster"), ("Something new", "Songs you"), ("More like this", "Staying close")):
+        w, h = size()
+        # The row of them is wider than the screen: it is moved until this one is on it.
+        for x in (.8, .8, .2, .2):
+            if find(name):
+                break
+            row = next((b for word, _, b in nodes() if word in ("Slower", "Something new", "More like this", "Faster")), None)
+            if row is None:
+                break
+            y = (row[1] + row[3]) // 2
+            swipe(w * x, y, w * (1 - x), y, 400)
+            time.sleep(1)
+        before = names()
+        adb("logcat", "-c")
+        if not check(tap(name, wait=1), f"{shape}: {name} is on Home"):
+            print("   ", " / ".join(words())[:400])
+            continue
+        seen = words()
+        log = next((line.split("DJ: ")[1] for line in adb("logcat", "-d").splitlines() if "DJ: " in line), "")
+        after = names()
+        print(f"    {name}: {log or 'nothing in the log'}; says {[w for w in seen if w.startswith(said) and w != name] or seen[:12]}; next {after[:3]}")
+        took = re.search(r"in (\d+) ms", log)
+        # More like this may ask YouTube Music once for a song it has not met.
+        check(bool(took) and (int(took.group(1)) < 1500 or name == "More like this"), f"{shape}: {name} answers at once ({log})")
+        check(bool(after) and after != before, f"{shape}: {name} changes what plays next")
+        time.sleep(6)
+    tap("DJ", wait=4)
+    shown = words()
+    print("    DJ:", " / ".join(shown)[:500])
+    check(not any("API key" in w for w in shown), f"{shape}: the DJ asks for no key")
+    adb("logcat", "-c")
+    if check(tap("New set", wait=3), f"{shape}: a new set can be asked for"):
+        log = next((line.split("DJ: ")[1] for line in adb("logcat", "-d").splitlines() if "DJ: " in line), "")
+        now = words()
+        print("    New set:", log, "|", " / ".join(now)[:300])
+        took = re.search(r"in (\d+) ms", log)
+        check(bool(took) and int(took.group(1)) < 1500 and now != shown, f"{shape}: a new set is there at once ({log})")
+    sh("cmd media_session dispatch pause")
+    tap("Home", wait=3)
+
+
 def main():
     adb("root")
     time.sleep(3)
@@ -498,8 +546,12 @@ def walks():
     print(adb("install", "-r", "-g", "-t", "apks/new.apk").strip(), "new")
     instrument("leaveSomethingToPlay")
     adb("logcat", "-c")
+    instrument("fillTheDj")
+    print(subprocess.run("adb logcat -d -s CrateWalk:V CrateFiller:V CrateDj:V PaceMeter:V AudioProfiler:V | cut -c32-", shell=True, capture_output=True, text=True).stdout[-9000:])
+    adb("logcat", "-c")
     screen(FOLDED)
     walk("folded")
+    turns("folded")
     choose("Bar")
     walk_bar("folded")
     screen(UNFOLDED)
@@ -510,6 +562,7 @@ def walks():
     choose("Circle")
     screen(UNFOLDED)
     walk("unfolded")
+    turns("unfolded")
     sh("wm size reset")
     sh("wm density reset")
     crashes = [line for line in adb("logcat", "-d").splitlines() if "FATAL EXCEPTION" in line or "ANR in " + APP in line]

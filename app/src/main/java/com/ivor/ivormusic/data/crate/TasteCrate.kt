@@ -143,5 +143,11 @@ internal fun artistKey(artist: String): String =
         .removeSuffix(" - Topic")
         .trim().lowercase()
 
+private val ACCENTS = Regex("""\p{Mn}+""")
+
+/** "Beyoncé" as somebody types it. */
+internal fun withoutAccents(text: String): String =
+    java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replace(ACCENTS, "")
+
 /** One spelling per request, so asking again in other capitals finds the same answer. */
 internal fun askKey(request: String): String = request.trim().lowercase().replace(Regex("""\s+"""), " ")

@@ -175,7 +175,7 @@ object CratePicker {
             val shared = beside.count { it in read.entry.near }
             if (shared > 0) like += (0.5 * shared).coerceAtMost(1.2)
             if (read.artist == artist) like += 0.8
-            if (own?.entry?.genre != null && read.entry.genre.equals(own.entry.genre, ignoreCase = true)) like += 0.7
+            if (own?.genre != null && read.genre == own.genre) like += 0.7
             return like
         }
         val like = reading.songs.associate { it.id to likeness(it) }
@@ -217,10 +217,10 @@ object CratePicker {
                         when {
                             !named -> 1.0
                             read.artist in artists -> 2.0
-                            genres.any { said(read.entry.genre, it) } -> 2.0
+                            genres.any { said(read.genre, it) } -> 2.0
                             moods.any { said(read.entry.mood, it) } -> 1.6
                             // Songs nobody has described are not ruled out by it.
-                            read.entry.genre == null -> 0.7
+                            read.genre == null -> 0.7
                             else -> 0.45
                         }
                     },
@@ -361,7 +361,7 @@ object CratePicker {
 
     private fun keepsCompany(read: CrateReading.Read, lead: CrateReading.Read): Boolean =
         read.artist == lead.artist ||
-            (read.entry.genre != null && read.entry.genre.equals(lead.entry.genre, ignoreCase = true)) ||
+            (read.genre != null && read.genre == lead.genre) ||
             read.entry.near.keys.any { it in lead.entry.near }
 
     private fun said(text: String?, word: String): Boolean =

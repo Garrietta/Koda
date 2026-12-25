@@ -63,7 +63,7 @@ class CrateStore(context: Context) {
                 val profileId = loadedFor ?: return@withLock before
                 val next = change(before.crate)
                 if (next === before.crate || next == before.crate) return@withLock before
-                val reading = CrateReading(next)
+                val reading = CrateReading(next, ArtistSounds.of(appContext))
                 // The profile can have been switched while this was worked out;
                 // the change is still that profile's, but it is not on show.
                 if (loadedFor == profileId) shared.value = reading
@@ -88,7 +88,7 @@ class CrateStore(context: Context) {
             KLog.w(TAG, "Could not read the crate", e)
             TasteCrate()
         }
-        return CrateReading(crate).also {
+        return CrateReading(crate, ArtistSounds.of(appContext)).also {
             shared.value = it
             loadedFor = active
         }
