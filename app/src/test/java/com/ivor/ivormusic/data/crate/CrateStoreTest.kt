@@ -64,6 +64,22 @@ class CrateStoreTest {
         assertTrue(CrateStore.fileFor(context, ProfileManager.requireActiveProfileId(context)).readText().contains("s11"))
     }
 
+    @Test fun `a restored list is not written over by the one held`() = runBlocking {
+        val file = CrateStore.fileFor(context, ProfileManager.requireActiveProfileId(context))
+        store.update { it.copy(songs = songs(12)) }
+        CrateStore.handsOff()
+        try {
+            file.writeText("{\"songs\":[]}")
+            store.update(writeNow = true) { it.copy(songs = songs(14)) }
+            CrateStore.writePending()
+            assertEquals("{\"songs\":[]}", file.readText())
+        } finally {
+            CrateStore.handsOn()
+        }
+        CrateStore.writePending()
+        assertTrue(file.readText().contains("s13"))
+    }
+
     @Test fun `a file that makes no sense is set aside and the DJ starts again`() = runBlocking {
         val file = CrateStore.fileFor(context, ProfileManager.requireActiveProfileId(context))
         file.writeText("{\"songs\":[{")

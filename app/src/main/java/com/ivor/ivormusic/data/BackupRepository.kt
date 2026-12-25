@@ -435,6 +435,7 @@ class BackupRepository(context: Context) {
      */
     suspend fun apply(snapshot: BackupSnapshot): RestoreResult = withContext(Dispatchers.IO) {
         try {
+            com.ivor.ivormusic.data.crate.CrateStore.handsOff()
             val profileMap = restoreProfiles(snapshot)
             restorePreferences(snapshot)
             restoreProfileData(snapshot, profileMap)
@@ -456,6 +457,7 @@ class BackupRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             KLog.e(TAG, "Restore failed", e)
+            com.ivor.ivormusic.data.crate.CrateStore.handsOn()
             RestoreResult(success = false, error = "The restore could not be completed.")
         }
     }

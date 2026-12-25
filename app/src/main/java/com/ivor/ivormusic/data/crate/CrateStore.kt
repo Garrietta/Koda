@@ -109,6 +109,9 @@ class CrateStore(context: Context) {
         /** Not on disk yet, with the file it belongs in: a switch of profile does not move it. */
         private var pending: Pair<File, TasteCrate>? = null
 
+        /** While a backup is being put back nothing held here is written, or it would land on top. */
+        @Volatile private var handsOff = false
+
         private fun writeSoon() {
             writing?.cancel()
             writing = scope.launch {
@@ -118,6 +121,7 @@ class CrateStore(context: Context) {
         }
 
         private fun flushLocked() {
+            if (handsOff) return
             val (file, crate) = pending ?: return
             pending = null
             try {
@@ -129,6 +133,21 @@ class CrateStore(context: Context) {
 
         /** Puts anything not yet written on disk, for a backup about to read the file. */
         internal suspend fun writePending() = withContext(Dispatchers.IO) { lock.withLock { flushLocked() } }
+
+        /**
+         * Leaves the files alone from here on: a restored crate is about to
+         * take the place of the one held, and the process restarts after it.
+         * [handsOn] undoes it for a restore that failed.
+         */
+        internal suspend fun handsOff() = lock.withLock {
+            writing?.cancel()
+            pending = null
+            handsOff = true
+        }
+
+        internal fun handsOn() {
+            handsOff = false
+        }
 
         internal fun fileFor(context: Context, profileId: String): File = File(
             context.applicationContext.filesDir,

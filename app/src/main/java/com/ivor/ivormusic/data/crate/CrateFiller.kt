@@ -43,7 +43,7 @@ import kotlinx.coroutines.sync.withLock
  *    feel, ideas for sets, the DJ's lines. A refusal costs nothing but this.
  * 4. Sets for the coming parts of the day, put in order, written and voiced.
  * 5. Tempo, by listening to a few seconds of the songs most likely to be
- *    played, on Wi-Fi, for as long as there is time left.
+ *    played: those on the phone, then a few of the others on Wi-Fi.
  *
  * Everything asked of YouTube here is work nobody is waiting for, so it stands
  * down whenever [YouTubeRateLimit] says to and never runs in Local Only.
@@ -120,7 +120,7 @@ class CrateFiller(context: Context) {
             store.update(writeNow = true) { it.copy(filledAt = System.currentTimeMillis()) }
             step("sets") { makeSets(newSet, askAi) }
             step("voice") { voiceAhead() }
-            if (!ThemePreferences.isLocalOnly(app)) step("tempos") { measure(MEASURE_MOST, until) }
+            step("tempos") { measure(until) }
         } finally {
             _isFilling.value = false
         }
@@ -248,15 +248,26 @@ class CrateFiller(context: Context) {
 
     // --- 5. Listening for the tempo ---
 
-    private suspend fun measure(most: Int, until: Long) {
-        if (ThemePreferences.isNetworkMetered(app)) return
+    private suspend fun measure(until: Long) {
         val meter = PaceMeter(app, youtube)
-        val without = store.current().songs.filter { it.entry.measured?.bpm == null }
         val tried = tried(app)
-        val queue = alternate(
+        val without = store.current().songs.filter { it.entry.measured?.bpm == null && it.id !in tried }
+        // What is on the phone already is listened to first, on any network:
+        // it costs nobody anything.
+        val (here, away) = alternate(
             without.filter { it.entry.isNew }.sortedByDescending { it.fit },
             without.filter { !it.entry.isNew }.sortedByDescending { it.entry.love },
-        ).filter { it.id !in tried }.take(most)
+        ).partition { meter.holds(it.entry.song) }
+        listen(here, meter, tried, pauseMs = 0L) { SystemClock.elapsedRealtime() < until }
+        // Each of the others asks YouTube for a stream. A listener's own
+        // playback asks for the same thing, so this takes few and takes its
+        // time, and stops at the first sign of being unwelcome.
+        listen(away.take(MEASURE_AWAY), meter, tried, pauseMs = AWAY_PAUSE_MS) {
+            SystemClock.elapsedRealtime() < until && mayAsk() && !YouTubeRepository.isBotCheckVerdictActive() && !ThemePreferences.isNetworkMetered(app)
+        }
+    }
+
+    private suspend fun listen(songs: List<CrateReading.Read>, meter: PaceMeter, tried: MutableSet<String>, pauseMs: Long, mayGoOn: () -> Boolean) {
         val batch = HashMap<String, SongPace>()
         val unreadable = mutableListOf<String>()
         var heard = 0
@@ -268,8 +279,8 @@ class CrateFiller(context: Context) {
             store.update(writeNow = true) { it.withPaces(measured::get) }
         }
         try {
-            for (read in queue) {
-                if (SystemClock.elapsedRealtime() > until || !mayAsk() || youtube.isRefused() || ThemePreferences.isNetworkMetered(app)) break
+            for (read in songs) {
+                if (!mayGoOn()) break
                 val pace = meter.measure(read.entry.song)
                 when {
                     pace == null -> unreadable += read.id
@@ -281,7 +292,7 @@ class CrateFiller(context: Context) {
                     }
                 }
                 if (batch.size >= 8) keep()
-                delay(PAUSE_MS)
+                delay(pauseMs)
             }
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -291,9 +302,8 @@ class CrateFiller(context: Context) {
                 saveTried(app, tried)
             }
         }
+        if (songs.isNotEmpty()) KLog.i(TAG, "Listened to $heard songs, ${unreadable.size} would not open, of ${songs.size}")
     }
-
-    private fun YouTubeRepository.isRefused(): Boolean = YouTubeRepository.isBotCheckVerdictActive()
 
     // --- 4. Sets written in advance ---
 
@@ -376,8 +386,9 @@ class CrateFiller(context: Context) {
         private const val EXPLORE_EVERY_MS = 21 * 24 * HOUR_MS
         private const val CURATE_EVERY_MS = 20 * HOUR_MS
 
-        /** Songs listened to in one run, about a third of a megabyte each. */
-        private const val MEASURE_MOST = 120
+        /** Songs fetched to be listened to in one run, about a third of a megabyte each, and the pause between two. */
+        private const val MEASURE_AWAY = 60
+        private const val AWAY_PAUSE_MS = 1_200L
 
         /** Between two requests nobody is waiting for. */
         private const val PAUSE_MS = 350L

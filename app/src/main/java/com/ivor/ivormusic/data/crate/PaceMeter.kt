@@ -26,10 +26,15 @@ internal class PaceMeter(
     private val context: Context,
     private val youtube: YouTubeRepository,
 ) {
+    private fun fileOf(song: Song): Uri? = song.uri?.takeIf { song.source == SongSource.LOCAL }
+        ?: DownloadRepository.getInstance(context).downloadedSongs.value.firstOrNull { it.id == song.id }?.uri
+
+    /** Whether [song] can be listened to without the network. */
+    fun holds(song: Song): Boolean = fileOf(song) != null || CacheManager.isFullyCached(song.id)
+
     suspend fun measure(song: Song): SongPace? {
         val length = song.duration.takeIf { it > 0L } ?: USUAL_LENGTH_MS
-        val file = song.uri?.takeIf { song.source == SongSource.LOCAL }
-            ?: DownloadRepository.getInstance(context).downloadedSongs.value.firstOrNull { it.id == song.id }?.uri
+        val file = fileOf(song)
         if (file != null) return AudioProfiler.measurePace(song.id, context, file, length)
         if (song.source != SongSource.YOUTUBE) return null
         if (CacheManager.isFullyCached(song.id)) {
