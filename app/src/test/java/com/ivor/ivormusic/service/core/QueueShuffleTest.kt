@@ -29,6 +29,20 @@ class QueueShuffleTest {
     }
 
     @Test
+    fun oneArtistsSongsAreKeptApart() {
+        val artists = (0 until 40).associate { "q$it" to "artist ${it % 4}" }
+        repeat(30) { seed ->
+            val order = QueueShuffle().turnOn(artists.keys.toList(), 0, { false }, Random(seed.toLong()), artists::get)
+            assertEquals(artists.keys, order.toSet())
+            assertEquals("q0", order.first())
+            // The last few may have nobody left to put between them.
+            order.dropLast(6).windowed(2).forEach { (a, b) -> assertTrue("$order", artists[a] != artists[b]) }
+        }
+        // An album by one artist is only shuffled.
+        assertEquals(8, QueueShuffle().turnOn(ids, 0, { false }, random()) { "one" }.toSet().size)
+    }
+
+    @Test
     fun turningOffRestoresTheOrderBeforeShuffle() {
         val shuffle = QueueShuffle()
         shuffle.turnOn(ids, 3, { false }, random())

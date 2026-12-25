@@ -1148,7 +1148,7 @@ class MusicService : MediaLibraryService() {
             val keys = player.occurrenceKeys()
             when {
                 shuffleModeEnabled && !queueShuffle.isOn -> arrangeQueueSoon(
-                    queueShuffle.turnOn(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random())
+                    queueShuffle.turnOn(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random(), artistOf(keys))
                 )
                 !shuffleModeEnabled && queueShuffle.isOn -> arrangeQueueSoon(queueShuffle.turnOff(keys))
             }
@@ -1912,7 +1912,7 @@ class MusicService : MediaLibraryService() {
         }
         if (queueShuffle.follow(keys) && player.shuffleModeEnabled) {
             arrangeQueueSoon(
-                queueShuffle.reshuffle(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random())
+                queueShuffle.reshuffle(keys, player.currentMediaItemIndex, isRecent(keys), java.util.Random(), artistOf(keys))
             )
         }
     }
@@ -1963,6 +1963,15 @@ class MusicService : MediaLibraryService() {
         val mediaIdOf = HashMap<String, String>(keys.size)
         keys.forEachIndexed { index, key -> mediaIdOf[key] = player.getMediaItemAt(index).mediaId }
         return { key -> mediaIdOf[key] in recentSongIds }
+    }
+
+    /** Who each of [keys] is by, so a shuffle can keep one artist's songs apart. */
+    private fun artistOf(keys: List<String>): (String) -> String? {
+        val artists = HashMap<String, String>(keys.size)
+        keys.forEachIndexed { index, key ->
+            player.getMediaItemAt(index).mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }?.let { artists[key] = it.lowercase() }
+        }
+        return artists::get
     }
 
     /**
