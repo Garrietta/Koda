@@ -207,6 +207,8 @@ def measure(name, results):
 def instrument(method):
     out = sh(f"am instrument -w -e class {TEST}#{method} {APP}.test/androidx.test.runner.AndroidJUnitRunner")
     print(f"--- {method}:", "ok" if "OK (1 test)" in out else out.strip()[-1500:])
+    if "OK (1 test)" not in out:
+        problems.append(f"{method} failed")
 
 
 def check(ok, what):
