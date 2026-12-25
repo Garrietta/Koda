@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -298,16 +297,22 @@ internal fun NextStage(
                 },
             )
         }
-        @Composable
-        fun pills() = steers.forEach { SteerPill(it, busy = steering == it.to, enabled = steering == null, ground, ink) { onSteer(it.to) } }
         if (panel) {
             // The panel is narrow and tall: in one row half of these were out
-            // of sight with nothing to show for it.
-            FlowRow(
+            // of sight with nothing to show for it. Two by two they fit without
+            // their icons, as they stand on the DJ's own page.
+            Column(
                 Modifier.fillMaxWidth().padding(top = 16.dp).padding(horizontal = Refrain.Space.page),
-                horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small),
                 verticalArrangement = Arrangement.spacedBy(Refrain.Space.small),
-            ) { pills() }
+            ) {
+                steers.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small)) {
+                        pair.forEach {
+                            SteerPill(it, busy = steering == it.to, enabled = steering == null, ground, ink, Modifier.weight(1f), icon = false) { onSteer(it.to) }
+                        }
+                    }
+                }
+            }
         } else {
             Row(
                 Modifier
@@ -316,7 +321,9 @@ internal fun NextStage(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = Refrain.Space.page),
                 horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small),
-            ) { pills() }
+            ) {
+                steers.forEach { SteerPill(it, busy = steering == it.to, enabled = steering == null, ground, ink) { onSteer(it.to) } }
+            }
         }
         if (panel) {
             LazyColumn(Modifier.weight(1f).padding(horizontal = Refrain.Space.medium).padding(top = 14.dp)) {
@@ -504,7 +511,16 @@ private fun DeckCard(item: MusicQueueItem, index: Int, width: Dp, height: Dp, pu
 /** A pill that turns the music. Working, its ends square off and it says so by moving. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SteerPill(steer: Steer, busy: Boolean, enabled: Boolean, ground: Color, ink: Color, onClick: () -> Unit) {
+private fun SteerPill(
+    steer: Steer,
+    busy: Boolean,
+    enabled: Boolean,
+    ground: Color,
+    ink: Color,
+    modifier: Modifier = Modifier,
+    icon: Boolean = true,
+    onClick: () -> Unit,
+) {
     val corner by animateDpAsState(if (busy) Refrain.Shape.pillOn else Refrain.Shape.pillRest, Refrain.Motion.click(), label = "steerCorner")
     val container by animateColorAsState(if (busy) ink else androidx.compose.ui.graphics.lerp(ground, ink, 0.14f), label = "steerContainer")
     val content by animateColorAsState(if (busy) ground else ink, label = "steerContent")
@@ -516,12 +532,19 @@ private fun SteerPill(steer: Steer, busy: Boolean, enabled: Boolean, ground: Col
         color = container,
         contentColor = content,
         interactionSource = press,
-        modifier = Modifier.height(48.dp).pressSpring(press, pressedScale = 0.95f),
+        modifier = modifier.height(48.dp).pressSpring(press, pressedScale = 0.95f),
     ) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small)) {
+        Row(
+            Modifier.padding(horizontal = if (icon) 16.dp else Refrain.Space.small),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small, if (icon) Alignment.Start else Alignment.CenterHorizontally),
+        ) {
             if (busy) LoadingIndicator(color = content, modifier = Modifier.size(24.dp))
-            else Icon(steer.icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(stringResource(if (busy) R.string.refrain_choosing else steer.label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            else if (icon) Icon(steer.icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(
+                stringResource(if (busy) R.string.refrain_choosing else steer.label),
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
