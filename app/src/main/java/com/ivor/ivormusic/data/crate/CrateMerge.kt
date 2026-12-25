@@ -45,6 +45,21 @@ internal fun Song.canBePicked(): Boolean =
     id.isNotBlank() && title.isNotBlank() && source != SongSource.PODCAST && !isUpload && isSongLength() &&
         !id.startsWith(StatsRepository.DJ_INTRO_ID_PREFIX)
 
+private val REUPLOADED = Regex("""\b(lyrics|karaoke|8d audio|nightcore|reaction|tutorial|full album|\d+ ?hours?)\b""", RegexOption.IGNORE_CASE)
+private val VERSION_OF = Regex("""\b(remaster(ed)?|live|version|edit|mono|stereo|remix|mix|acoustic|from|single|demo|bonus|instrumental|\d{4})\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * Whether this is somebody else's song put up again, as far as its name gives
+ * away: words set to it, an hour of it, or "Fleetwood Mac - The Chain" by
+ * someone who is not Fleetwood Mac. What stands beside a song has a few.
+ */
+internal fun Song.isReuploaded(sounds: ArtistSounds): Boolean {
+    if (REUPLOADED.containsMatchIn(title)) return true
+    val (named, rest) = title.split(" - ", limit = 2).takeIf { it.size == 2 } ?: return false
+    if (VERSION_OF.containsMatchIn(rest)) return false
+    return sounds.of(named) != null && !ArtistSounds.plain(artist).contains(ArtistSounds.plain(named))
+}
+
 /** The same recording under another id, a remaster or a live cut reads as the same song. */
 internal fun songKey(title: String, artist: String): String =
     title.lowercase()

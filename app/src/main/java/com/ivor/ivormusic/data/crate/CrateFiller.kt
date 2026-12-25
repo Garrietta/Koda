@@ -168,7 +168,8 @@ class CrateFiller(context: Context) {
     }
 
     private suspend fun exploreFrom(songId: String) {
-        val beside = youtube.getRelatedSongs(songId, NEIGHBOURS)
+        val sounds = ArtistSounds.of(app)
+        val beside = youtube.getRelatedSongs(songId, NEIGHBOURS).filterNot { it.isReuploaded(sounds) }
         if (beside.isEmpty()) return
         val now = System.currentTimeMillis()
         val reading = store.update { it.withNeighbours(songId, beside, now) }
@@ -350,7 +351,7 @@ class CrateFiller(context: Context) {
         aiDj.reloadCachedMix()?.let { voice.warmupMix(it) }
         val crate = store.current().crate
         for (steer in com.ivor.ivormusic.data.DjSteer.entries) {
-            crate.turns[steer.name].orEmpty().ifEmpty { CrateLines.of(steer) }.forEach { voice.voice(it) }
+            crate.turns[steer.name].orEmpty().ifEmpty { CrateLines.of(steer) }.forEach { voice.voice(it, again = true) }
         }
         crate.ready.forEach { voice.warmupMix(it.set.mix) }
     }

@@ -111,6 +111,19 @@ class ArtistSoundsTest {
         assertTrue(reading.genreShelves(perShelf = 6).none { shelf -> shelf.subgenre.contains("r&b") })
     }
 
+    @Test fun `somebody else's song put up again is not offered`() {
+        fun again(title: String, artist: String) = song("x", artist, title).isReuploaded(sounds)
+        assertTrue(again("Fleetwood Mac - The Chain (2004 Remaster) | (lyrics)", "Alex Warren"))
+        assertTrue(again("Fleetwood Mac - The Chain", "Some Channel"))
+        assertTrue(again("Get Lucky (Karaoke Version)", "Sing King"))
+        assertTrue(again("Rain Sounds 10 Hours", "Sleep"))
+        for ((title, artist) in listOf(
+            "Queen - Somebody To Love (Official Video)" to "Queen", "Dreams" to "Fleetwood Mac", "Stairway To Heaven - Remaster" to "Led Zeppelin",
+            "Love - Remastered 2010" to "John Lennon", "Symphony No. 5 - I. Allegro con brio" to "Ludwig van Beethoven", "Bryan Adams - Summer of 69 (Classic Version)" to "Bryan Adams",
+            "Under Pressure" to "Queen, David Bowie", "Daft Punk - One More Time" to "Daft Punk - Topic", "Take On Me" to "a-ha",
+        )) assertTrue("$title by $artist", !again(title, artist))
+    }
+
     @Test fun `a genre is written the way it is written`() {
         assertEquals("90s R&B", genreTitle("90s r&b"))
         assertEquals("K-Pop", genreTitle("k-pop"))

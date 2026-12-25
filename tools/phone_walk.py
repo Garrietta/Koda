@@ -479,17 +479,28 @@ def turns(shape):
         print("   nothing would play:", playing())
     tap("Home", wait=3)
     names = lambda: [w for w in words() if w.startswith("Play ") and " by " in w]
+    # Before anything turns the music: a DJ that is on shows what it is playing instead.
+    tap("DJ", wait=4)
+    shown = words()
+    print("    DJ:", " / ".join(shown)[:500])
+    check(not any("API key" in w for w in shown), f"{shape}: the DJ asks for no key")
+    if "New set" in shown:
+        adb("logcat", "-c")
+        tap("New set", wait=3)
+        log = next((line.split("DJ: ")[1] for line in adb("logcat", "-d").splitlines() if "DJ: " in line), "")
+        now = words()
+        print("    New set:", log, "|", " / ".join(now)[:300])
+        took = re.search(r"in (\d+) ms", log)
+        check(bool(took) and int(took.group(1)) < 1500 and now != shown, f"{shape}: a new set is there at once ({log})")
+    tap("Home", wait=3)
     for name, said in (("Slower", "Slower"), ("Faster", "Faster"), ("Something new", "Songs you"), ("More like this", "Staying close")):
-        w, h = size()
-        # The row of them is wider than the screen: it is moved until this one is on it.
-        for x in (.8, .8, .2, .2):
-            if find(name):
+        # Folded, the row of them is wider than the screen: it is moved until this one is on it.
+        for back in (False, False, True, True):
+            row = [b for word, _, b in nodes() if word in ("Slower", "Something new", "More like this", "Faster")]
+            if find(name) or not row:
                 break
-            row = next((b for word, _, b in nodes() if word in ("Slower", "Something new", "More like this", "Faster")), None)
-            if row is None:
-                break
-            y = (row[1] + row[3]) // 2
-            swipe(w * x, y, w * (1 - x), y, 400)
+            left, right, y = min(b[0] for b in row), max(b[2] for b in row), (row[0][1] + row[0][3]) // 2
+            swipe(left if back else right, y, right if back else left, y, 400)
             time.sleep(1)
         before = names()
         adb("logcat", "-c")
@@ -506,16 +517,7 @@ def turns(shape):
         check(bool(after) and after != before, f"{shape}: {name} changes what plays next")
         time.sleep(6)
     tap("DJ", wait=4)
-    shown = words()
-    print("    DJ:", " / ".join(shown)[:500])
-    check(not any("API key" in w for w in shown), f"{shape}: the DJ asks for no key")
-    adb("logcat", "-c")
-    if check(tap("New set", wait=3), f"{shape}: a new set can be asked for"):
-        log = next((line.split("DJ: ")[1] for line in adb("logcat", "-d").splitlines() if "DJ: " in line), "")
-        now = words()
-        print("    New set:", log, "|", " / ".join(now)[:300])
-        took = re.search(r"in (\d+) ms", log)
-        check(bool(took) and int(took.group(1)) < 1500 and now != shown, f"{shape}: a new set is there at once ({log})")
+    print("    DJ, playing:", " / ".join(words())[:500])
     sh("cmd media_session dispatch pause")
     tap("Home", wait=3)
 
@@ -546,6 +548,7 @@ def walks():
     print(adb("install", "-r", "-g", "-t", "apks/new.apk").strip(), "new")
     instrument("leaveSomethingToPlay")
     adb("logcat", "-c")
+    instrument("measureTempos")
     instrument("fillTheDj")
     print(subprocess.run("adb logcat -d -s CrateWalk:V CrateFiller:V CrateDj:V PaceMeter:V AudioProfiler:V | cut -c32-", shell=True, capture_output=True, text=True).stdout[-9000:])
     adb("logcat", "-c")

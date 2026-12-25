@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -297,15 +298,25 @@ internal fun NextStage(
                 },
             )
         }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Refrain.Space.page),
-            horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small),
-        ) {
-            steers.forEach { SteerPill(it, busy = steering == it.to, enabled = steering == null, ground, ink) { onSteer(it.to) } }
+        @Composable
+        fun pills() = steers.forEach { SteerPill(it, busy = steering == it.to, enabled = steering == null, ground, ink) { onSteer(it.to) } }
+        if (panel) {
+            // The panel is narrow and tall: in one row half of these were out
+            // of sight with nothing to show for it.
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 16.dp).padding(horizontal = Refrain.Space.page),
+                horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small),
+                verticalArrangement = Arrangement.spacedBy(Refrain.Space.small),
+            ) { pills() }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = Refrain.Space.page),
+                horizontalArrangement = Arrangement.spacedBy(Refrain.Space.small),
+            ) { pills() }
         }
         if (panel) {
             LazyColumn(Modifier.weight(1f).padding(horizontal = Refrain.Space.medium).padding(top = 14.dp)) {

@@ -144,12 +144,21 @@ class DjVoiceRepository(context: Context) {
         return listOf("wav", "mp3").map { java.io.File(voiceDir, "$name.$it") }.firstOrNull { it.exists() && it.length() > 0 }
     }
 
-    /** [voiced], saying it first if nobody has. Null when neither voice would. */
-    suspend fun voice(line: String): java.io.File? = withContext(Dispatchers.IO) {
+    /**
+     * [voiced], saying it first if nobody has. Null when neither voice would.
+     * With [again], a line only the phone's own voice has said is said by the
+     * natural one if that is answering now: for work in the background, on
+     * lines that are kept.
+     */
+    suspend fun voice(line: String, again: Boolean = false): java.io.File? = withContext(Dispatchers.IO) {
         val words = stripSessionNumberFromLine(line) ?: return@withContext null
-        voiced(words) ?: run {
-            val name = "line_${currentVoiceKey()}_${words.hashCode().toString(36)}"
-            synthesizeNatural(words, java.io.File(voiceDir, "$name.wav"), java.io.File(voiceDir, "$name.mp3"))
+        val name = "line_${currentVoiceKey()}_${words.hashCode().toString(36)}"
+        val natural = java.io.File(voiceDir, "$name.wav")
+        val held = voiced(words)
+        when {
+            held == null -> synthesizeNatural(words, natural, java.io.File(voiceDir, "$name.mp3"))
+            again && held != natural && geminiTts.canSpeak() && geminiTts.synthesize(words, natural) -> natural
+            else -> held
         }
     }
 

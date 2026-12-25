@@ -3,8 +3,10 @@ package com.ivor.ivormusic.ui.home
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.runtime.getValue
@@ -13,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -172,14 +175,15 @@ class RefrainTest {
     private var trouble by mutableStateOf<String?>(null)
     private var turned by mutableStateOf<com.ivor.ivormusic.ui.player.PlayerViewModel.DjTurned?>(null)
 
-    private fun stage(named: Boolean = true) = compose.setContent {
+    private fun stage(named: Boolean = true, panel: Boolean = false) = compose.setContent {
         NextStage(
             song = playing, next = next, liked = false, steers = STEERS, steering = null, trouble = trouble, turned = turned,
             recent = song("last"), likedSongs = listOf(song("l1"), song("l2")),
             onPlay = { played = it.song.id }, onTakeOut = { out -> next = next.filterNot { it.id == out.id } }, onPutBack = { undone++ },
             onSteer = { steered = it }, onLike = {}, onPlayRecent = { played = it.id }, onShuffleLiked = { played = "shuffled" },
             onOpenPlayer = {}, onOpenQueue = { played = "queue" }, onOpenDj = { played = "dj" },
-            topInset = 24.dp, panel = false, topBar = {}, named = named,
+            topInset = 24.dp, panel = panel, topBar = {}, named = named,
+            modifier = if (panel) androidx.compose.ui.Modifier.width(341.dp).height(860.dp) else androidx.compose.ui.Modifier,
         )
     }
 
@@ -222,6 +226,14 @@ class RefrainTest {
             compose.onNodeWithText(words).performScrollTo().performClick()
             assertEquals(steer, steered)
         }
+    }
+
+    @Test fun `unfolded, all four stand where they can be seen`() {
+        playing = song("now")
+        stage(panel = true)
+        for (words in listOf("More like this", "Something new", "Slower", "Faster")) compose.onNodeWithText(words).assertIsDisplayed()
+        compose.onNodeWithText("Faster").performClick()
+        assertEquals(DjSteer.FASTER, steered)
     }
 
     @Test fun `a turn is said for a moment and then the page goes back to what is next`() {
