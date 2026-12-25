@@ -86,7 +86,7 @@ class CrateDj(context: Context) {
 
     /** The middle tempo of the songs after the first two, which are still on their way there. */
     private fun settledBpm(songs: List<CrateReading.Read>): Int? =
-        songs.drop(2).take(8).mapNotNull { read -> read.pace?.takeIf { it.sure >= 0.5f }?.bpm }.sorted()
+        songs.drop(2).take(8).mapNotNull { read -> read.pace?.takeIf { it.sure >= SURE_TEMPO }?.bpm }.sorted()
             .takeIf { it.size >= 3 }?.let { it[it.size / 2].toInt() }
 
     /** More songs on the same [course], for a session running short. Empty when the crate has nothing left to give. */

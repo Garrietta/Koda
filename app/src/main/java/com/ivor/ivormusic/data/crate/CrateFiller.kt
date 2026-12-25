@@ -251,7 +251,7 @@ class CrateFiller(context: Context) {
     private suspend fun measure(until: Long) {
         val meter = PaceMeter(app, youtube)
         val tried = tried(app)
-        val without = store.current().songs.filter { it.entry.measured?.bpm == null && it.id !in tried }
+        val without = store.current().songs.filter { it.id !in tried && SongPaceStore.get(app, it.id)?.bpm == null }
         // What is on the phone already is listened to first, on any network:
         // it costs nobody anything.
         val (here, away) = alternate(

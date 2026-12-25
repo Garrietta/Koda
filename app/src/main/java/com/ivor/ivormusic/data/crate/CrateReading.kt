@@ -3,6 +3,9 @@ package com.ivor.ivormusic.data.crate
 import com.ivor.ivormusic.data.Song
 import kotlin.math.exp
 
+/** Whether [genre] and [word] name the same kind of music, one perhaps more exactly: "neo soul" and "soul". */
+internal fun sameKind(genre: String, word: String): Boolean = word.isNotBlank() && (genre.contains(word) || word.contains(genre))
+
 /**
  * A crate with the sums done: every song's pace and fit, and where its pace
  * falls among the rest. Built once when the crate changes, on a background
@@ -49,6 +52,11 @@ class CrateReading(val crate: TasteCrate, private val sounds: ArtistSounds = Art
         sums.mapValues { (_, sum) -> sum / most }
     }
 
+    // The AI's reading of the listener, kept from the last time it was asked.
+    private val core = crate.portrait?.core.orEmpty().map { it.lowercase() }
+    private val edges = crate.portrait?.edges.orEmpty().map { it.lowercase() }
+    private val avoid = crate.portrait?.avoid.orEmpty().map { it.lowercase() }
+
     // How an artist, or a genre, sounds here: the middle one of its songs whose tempo is known.
     private val byArtist: Map<String, Pace> = usual(2) { it.artist.ifBlank { null } }
     private val byGenre: Map<String, Pace> = usual(3) { it.genre }
@@ -75,12 +83,14 @@ class CrateReading(val crate: TasteCrate, private val sounds: ArtistSounds = Art
     }
 
     /** How many songs have a tempo that was measured or told, not guessed. */
-    val paced: Int = crate.songs.count { it.measured?.bpm != null || it.toldBpm != null }
+    val paced: Int = own.count { it.pace.hasTempo() }
 
     val fresh: Int = crate.songs.count { it.isNew }
 
+    private fun Pace?.hasTempo(): Boolean = this?.bpm != null && sure >= SURE_TEMPO
+
     private fun usual(least: Int, key: (Own) -> String?): Map<String, Pace> = own
-        .filter { it.pace?.bpm != null }
+        .filter { it.pace.hasTempo() }
         .groupBy(key)
         .mapNotNull { (name, songs) ->
             if (name == null || songs.size < least) null
@@ -93,7 +103,7 @@ class CrateReading(val crate: TasteCrate, private val sounds: ArtistSounds = Art
      * a word in the title. All of those say themselves that they are guesses.
      */
     private fun settled(pace: Pace?, artist: String, genre: String?, song: Song): Pace? {
-        if (pace?.bpm != null) return pace
+        if (pace.hasTempo()) return pace
         val inTitle = paceFromTitle(song.title)
         val guess = (byArtist[artist] ?: sounds.of(song.artist)?.pace ?: genre?.let(byGenre::get)?.copy(sure = 0.18f))
             // "Acoustic" or "Remix" says how this one differs from their others.
@@ -102,8 +112,9 @@ class CrateReading(val crate: TasteCrate, private val sounds: ArtistSounds = Art
         return when {
             pace == null -> guess
             guess == null -> pace
-            // Loudness alone says little about pace, and an artist's usual sound
-            // little about this song. They are wrong in different ways.
+            // Loudness alone, or a beat that was hardly there, says little about
+            // pace, and an artist's usual sound little about this song. They are
+            // wrong in different ways.
             else -> pace.copy(level = (pace.level + guess.level) / 2)
         }
     }
@@ -136,7 +147,8 @@ class CrateReading(val crate: TasteCrate, private val sounds: ArtistSounds = Art
      * How well a song suits the listener. For one they play, how much they
      * play it. For one they have not heard, how many of the songs they love it
      * stands beside and how near, whether they play its artist, what its genre
-     * means to them, and what the AI thought - whichever of these are known.
+     * means to them, and what the AI made of the song and of the listener -
+     * whichever of these are known.
      */
     private fun fitOf(song: CrateSong, artist: String, genre: String?): Double {
         val artistLove = crate.artists[artist]?.toDouble() ?: 0.0
@@ -163,9 +175,17 @@ class CrateReading(val crate: TasteCrate, private val sounds: ArtistSounds = Art
             count(1.0 - exp(-votes * 0.75), 0.5)
         }
         song.toldFit?.let { count(it.toDouble(), 0.4) }
-        genre?.let { count(genreLove[it] ?: 0.25, 0.15) }
+        var suits = 1.0
+        if (genre != null) {
+            count(genreLove[genre] ?: 0.25, 0.15)
+            when {
+                core.any { sameKind(genre, it) } -> count(1.0, 0.15)
+                avoid.any { sameKind(genre, it) } -> suits = 0.5
+                edges.any { sameKind(genre, it) } -> count(0.75, 0.1)
+            }
+        }
         count(artistLove, if (artistLove > 0.0) 0.3 else 0.08)
-        return (sum / weight).coerceIn(0.05, 1.0) * left
+        return (sum / weight).coerceIn(0.05, 1.0) * left * suits
     }
 
     /**

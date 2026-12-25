@@ -108,7 +108,7 @@ object CratePicker {
         val way = ((end - from) * 0.55f).let { if (abs(it) < 0.12f) (end - from) else it }
         val settle = from + way
         val course = Course(steer, from, settle, moment.song)
-        val now = pace?.bpm?.takeIf { pace.sure >= 0.5f }
+        val now = pace?.bpm?.takeIf { pace.sure >= SURE_TEMPO }
         return Picked(
             pick(
                 reading, moment, random,
@@ -130,7 +130,7 @@ object CratePicker {
         if (if (slower) place > from - 0.02f else place < from + 0.02f) return false
         // The tempo has the last word: a quiet song that is quicker than this
         // one is not what Slower means.
-        val own = read.pace?.takeIf { it.sure >= 0.5f }?.bpm ?: return true
+        val own = read.pace?.takeIf { it.sure >= SURE_TEMPO }?.bpm ?: return true
         if (bpm == null) return true
         return if (slower) own <= bpm * 1.02f else own >= bpm * 0.98f
     }
@@ -364,8 +364,7 @@ object CratePicker {
             (read.genre != null && read.genre == lead.genre) ||
             read.entry.near.keys.any { it in lead.entry.near }
 
-    private fun said(text: String?, word: String): Boolean =
-        text != null && word.isNotBlank() && text.lowercase().let { it.contains(word) || word.contains(it) }
+    private fun said(text: String?, word: String): Boolean = text != null && sameKind(text.lowercase(), word)
 
     private fun drawFrom(weighed: List<Pair<CrateReading.Read, Double>>, random: Random): CrateReading.Read? {
         val best = weighed.filter { it.second > 0.0 }.sortedByDescending { it.second }.take(DRAW)

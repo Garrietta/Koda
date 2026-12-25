@@ -22,7 +22,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -311,24 +310,23 @@ object AudioProfiler {
     }
 
     /**
-     * How [audio] feels: its beat, and an energy made of how loud it is and
-     * how much is struck in it. Neither alone will do. A distorted drone is
-     * loud and still, and a quiet song can be busy.
+     * How [audio] feels: its beat ([com.ivor.ivormusic.data.crate.TempoFinder]),
+     * and an energy made of how loud it is and how much is struck in it.
+     * Neither alone will do. A distorted drone is loud and still, and a quiet
+     * song can be busy.
      */
     internal fun paceOf(audio: DecodedAudio): com.ivor.ivormusic.data.crate.SongPace {
-        val rhythm = analyseRhythm(audio)
         var sum = 0.0
         for (sample in audio.samples) sum += (sample * sample).toDouble()
         val rms = sqrt(sum / audio.samples.size.coerceAtLeast(1))
         val loudness = ((20.0 * kotlin.math.log10(rms.coerceAtLeast(1e-6)) + QUIET_DB) / (QUIET_DB - LOUD_DB)).coerceIn(0.0, 1.0)
-        val attack = spectralFlux(audio.samples, audio.sampleRate, audio.envelope.size).average()
+        val attack = Spectrum.attacks(audio.samples, audio.sampleRate, audio.envelope.size, WINDOW_MS).average()
         val struck = ((attack - STILL_FLUX) / (BUSY_FLUX - STILL_FLUX)).coerceIn(0.0, 1.0)
-        // Attacks are scaled to each other before the beat is looked for, so a
-        // held note's own ripple would come out as a perfect one.
-        val beaten = attack >= NOTHING_STRUCK
+        // A held note's own ripple would come out as a perfect beat.
+        val heard = if (attack < NOTHING_STRUCK) null else com.ivor.ivormusic.data.crate.TempoFinder.hear(audio.samples, audio.sampleRate)
         return com.ivor.ivormusic.data.crate.SongPace(
-            bpm = rhythm.bpm.takeIf { beaten },
-            sure = if (beaten) rhythm.confidence else 0f,
+            bpm = heard?.bpm,
+            sure = heard?.sure ?: 0f,
             energy = (0.5 * loudness + 0.5 * struck).toFloat(),
         )
     }
@@ -594,7 +592,7 @@ object AudioProfiler {
         }
         normaliseOnsets(energy)
 
-        val flux = spectralFlux(audio.samples, audio.sampleRate, audio.envelope.size)
+        val flux = Spectrum.attacks(audio.samples, audio.sampleRate, audio.envelope.size, WINDOW_MS)
         if (flux.none { it > 0f }) return energy
         normaliseOnsets(flux)
         return FloatArray(audio.envelope.size) { index ->
@@ -607,45 +605,6 @@ object AudioProfiler {
         if (positive.isEmpty()) return
         val scale = positive.average().toFloat().coerceAtLeast(1e-7f)
         for (i in values.indices) values[i] /= scale
-    }
-
-    private fun spectralFlux(
-        samples: FloatArray,
-        sampleRate: Int,
-        outputSize: Int,
-    ): FloatArray {
-        if (sampleRate <= 0 || samples.size < TRANSIENT_FFT_SIZE) return FloatArray(outputSize)
-        val hop = (sampleRate * WINDOW_MS / 1000).coerceAtLeast(1)
-        val real = DoubleArray(TRANSIENT_FFT_SIZE)
-        val imag = DoubleArray(TRANSIENT_FFT_SIZE)
-        val previous = DoubleArray(TRANSIENT_FFT_SIZE / 2)
-        val result = FloatArray(outputSize)
-        val firstBin = (60.0 * TRANSIENT_FFT_SIZE / sampleRate).roundToInt().coerceAtLeast(1)
-        val lastBin = (8_000.0 * TRANSIENT_FFT_SIZE / sampleRate).roundToInt()
-            .coerceAtMost(TRANSIENT_FFT_SIZE / 2 - 1)
-        var offset = 0
-        var frame = 0
-        while (offset + TRANSIENT_FFT_SIZE <= samples.size && frame < outputSize) {
-            for (i in 0 until TRANSIENT_FFT_SIZE) {
-                val window = 0.5 - 0.5 * cos(2.0 * PI * i / (TRANSIENT_FFT_SIZE - 1))
-                real[i] = samples[offset + i] * window
-                imag[i] = 0.0
-            }
-            fft(real, imag)
-            var change = 0.0
-            for (bin in firstBin..lastBin) {
-                val magnitude = ln(
-                    1.0 + sqrt(real[bin] * real[bin] + imag[bin] * imag[bin])
-                )
-                change += (magnitude - previous[bin]).coerceAtLeast(0.0)
-                previous[bin] = magnitude
-            }
-            // The first spectrum has no predecessor and is not an onset.
-            if (frame > 0) result[frame] = (change / (lastBin - firstBin + 1)).toFloat()
-            offset += hop
-            frame++
-        }
-        return result
     }
 
     /** Snap a measured energy boundary to the nearest bar line. */
@@ -712,7 +671,7 @@ object AudioProfiler {
                 energy += value * value
             }
             if (energy > 0.0001) {
-                fft(real, imag)
+                Spectrum.fft(real, imag)
                 for (bin in 1 until FFT_SIZE / 2) {
                     val hz = bin.toDouble() * sampleRate / FFT_SIZE
                     if (hz !in 55.0..5000.0) continue
@@ -748,42 +707,6 @@ object AudioProfiler {
         else KeyAnalysis(bestRoot, bestMode, confidence)
     }
 
-    private fun fft(real: DoubleArray, imag: DoubleArray) {
-        val n = real.size
-        var j = 0
-        for (i in 1 until n) {
-            var bit = n shr 1
-            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
-            j = j xor bit
-            if (i < j) {
-                val tr = real[i]; real[i] = real[j]; real[j] = tr
-                val ti = imag[i]; imag[i] = imag[j]; imag[j] = ti
-            }
-        }
-        var len = 2
-        while (len <= n) {
-            val angle = -2.0 * PI / len
-            val wLenR = cos(angle)
-            val wLenI = sin(angle)
-            var i = 0
-            while (i < n) {
-                var wr = 1.0; var wi = 0.0
-                for (k in 0 until len / 2) {
-                    val even = i + k; val odd = even + len / 2
-                    val vr = real[odd] * wr - imag[odd] * wi
-                    val vi = real[odd] * wi + imag[odd] * wr
-                    val ur = real[even]; val ui = imag[even]
-                    real[even] = ur + vr; imag[even] = ui + vi
-                    real[odd] = ur - vr; imag[odd] = ui - vi
-                    val nextWr = wr * wLenR - wi * wLenI
-                    wi = wr * wLenI + wi * wLenR; wr = nextWr
-                }
-                i += len
-            }
-            len = len shl 1
-        }
-    }
-
     internal data class DecodedAudio(
         val envelope: FloatArray,
         val samples: FloatArray,
@@ -815,7 +738,6 @@ object AudioProfiler {
     private val MINOR_KEY = doubleArrayOf(6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
     private const val FFT_SIZE = 4096
     private const val FFT_HOP = 2048
-    private const val TRANSIENT_FFT_SIZE = 1024
     private const val KEY_WINDOW_SECONDS = 8
     private const val DECODE_BUDGET_MS = 12_000L
     private const val MAX_EMPTY_DRAINS = 5
