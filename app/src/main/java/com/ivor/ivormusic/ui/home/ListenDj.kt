@@ -57,7 +57,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,7 +93,6 @@ import com.ivor.ivormusic.ui.player.PlayerViewModel
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
@@ -123,14 +121,6 @@ internal fun ListenDjTab(
     val context = LocalContext.current
     val repository = remember { AiDjRepository(context.applicationContext) }
     val voice = remember { DjVoiceRepository(context.applicationContext) }
-    val hasKey by repository.hasApiKey.collectAsState()
-    if (!hasKey) {
-        com.ivor.ivormusic.ui.library.AiDjNeedsKey(
-            onOpenSettings = onOpenSettings,
-            modifier = Modifier.fillMaxSize().padding(contentPadding).padding(24.dp),
-        )
-        return
-    }
     val liked by viewModel.likedSongs.collectAsState()
     val history by viewModel.playHistory.collectAsState()
     val recent = remember(history) { djRecentPool(history) }
@@ -145,12 +135,12 @@ internal fun ListenDjTab(
     val work by playerViewModel.djWork.collectAsState()
     val error by playerViewModel.djError.collectAsState()
     val now = remember(queue, currentId) { djNow(queue, currentId) }
-    val scope = rememberCoroutineScope()
+    val made by playerViewModel.djSetsMade.collectAsState()
 
     // Sets are made elsewhere too (overnight, or by the player while this
-    // page was closed), so both lists are read again whenever a build ends.
+    // page was closed), so both lists are read again whenever one has been.
     var past by remember { mutableStateOf<List<DjPastSet>>(emptyList()) }
-    LaunchedEffect(work == null) {
+    LaunchedEffect(work == null, made) {
         withContext(Dispatchers.IO) { repository.reloadCachedMix() }
         past = repository.pastSets()
     }
@@ -160,16 +150,7 @@ internal fun ListenDjTab(
         if (repository.isDjVoiceOn()) voice.warmupMix(mix) {}
     }
 
-    fun play(mix: AiDjMix) {
-        playerViewModel.dismissDjError()
-        scope.launch {
-            val spoken = repository.isDjVoiceOn()
-            val songs = if (spoken) voice.buildQueueWithIntros(mix, synthesizeMissing = false) else mix.tracks.map { it.song }
-            if (songs.isEmpty()) return@launch
-            playerViewModel.playDjMix(songs)
-            playerViewModel.startDjInfiniteSession(mix.title, mix.tracks.map { it.song }, recent, liked, spoken)
-        }
-    }
+    fun play(mix: AiDjMix) = playerViewModel.playDjSet(mix, recent, liked)
 
     ListenDjPage(
         playing = djPlaying,
@@ -251,15 +232,6 @@ internal fun ListenDjPage(
                     fontWeight = FontWeight.Bold,
                     color = scheme.onBackground,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                )
-            }
-            // Why, under the plain words, in whatever terms it came back in.
-            if (error != null && !building) {
-                Text(
-                    error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
                 )
             }
         }
@@ -366,7 +338,7 @@ private fun djCaption(
     work?.steer == DjSteer.SLOWER -> stringResource(R.string.listen_dj_working_slower)
     work?.steer == DjSteer.FASTER -> stringResource(R.string.listen_dj_working_faster)
     work != null -> stringResource(R.string.listen_dj_working)
-    error != null -> stringResource(R.string.listen_dj_error)
+    error != null -> error
     playing && now.line != null -> now.line
     playing && now.song != null -> {
         val next = now.upcoming.firstOrNull()?.song

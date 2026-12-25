@@ -1625,14 +1625,9 @@ fun HomeScreen(
                                                         playerViewModel.playQueue(queue, start)
                                                         showPlayerAfterTap()
                                                     },
-                                                    onPlayDjMix = { songs ->
-                                                        playerViewModel.playDjMix(songs)
+                                                    onPlayDjSet = { mix, recent, liked ->
+                                                        playerViewModel.playDjSet(mix, recent, liked)
                                                         showPlayerAfterTap()
-                                                    },
-                                                    onDjSessionStarted = { title, seed, recent, liked, voice ->
-                                                        playerViewModel.startDjInfiniteSession(
-                                                            title, seed, recent, liked, voice
-                                                        )
                                                     },
                                                     onShuffleQueue = { songs ->
                                                         playerViewModel.playQueueShuffled(songs)
@@ -1888,14 +1883,9 @@ fun HomeScreen(
                                     playerViewModel.playQueue(songs, selectedSong)
                                     showPlayerAfterTap()
                                 },
-                                onPlayDjMix = { songs: List<Song> ->
-                                    playerViewModel.playDjMix(songs)
+                                onPlayDjSet = { mix, recent, liked ->
+                                    playerViewModel.playDjSet(mix, recent, liked)
                                     showPlayerAfterTap()
-                                },
-                                onDjSessionStarted = { title, seed, recent, liked, voice ->
-                                    playerViewModel.startDjInfiniteSession(
-                                        title, seed, recent, liked, voice
-                                    )
                                 },
                                 onShuffleQueue = { songs: List<Song> ->
                                     playerViewModel.playQueueShuffled(songs)
@@ -2126,14 +2116,9 @@ fun HomeScreen(
                                 playerViewModel.playQueue(queue, start)
                                 showPlayerAfterTap()
                             },
-                            onPlayDjMix = { songs ->
-                                playerViewModel.playDjMix(songs)
+                            onPlayDjSet = { mix, recent, liked ->
+                                playerViewModel.playDjSet(mix, recent, liked)
                                 showPlayerAfterTap()
-                            },
-                            onDjSessionStarted = { title, seed, recent, liked, voice ->
-                                playerViewModel.startDjInfiniteSession(
-                                    title, seed, recent, liked, voice
-                                )
                             },
                             onShuffleQueue = { songs ->
                                 playerViewModel.playQueueShuffled(songs)

@@ -1188,6 +1188,11 @@ class ThemePreferences private constructor(context: Context) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_LOCAL_ONLY_MODE, false)
 
+        /** Whether what is played may be remembered, for work that runs without a screen (same pattern as [isLocalOnly]). */
+        fun keepsMusicHistory(context: Context): Boolean =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_SAVE_MUSIC_HISTORY, true)
+
         /**
          * Static fresh read for the orientation policy, which is applied from
          * the video watch page as well as MainActivity and must not trust a

@@ -167,6 +167,8 @@ object AutoArtwork {
         "repeat" to R.drawable.ic_car_repeat,
         "device" to R.drawable.ic_car_device,
         "shuffle" to R.drawable.ic_car_shuffle,
+        "slower" to R.drawable.ic_car_slower,
+        "faster" to R.drawable.ic_car_faster,
     )
 
     /** Fixed hues per category: identity, not theme. See the file KDoc. */
@@ -181,6 +183,8 @@ object AutoArtwork {
         "repeat" to (255f to 285f),
         "device" to (120f to 90f),
         "shuffle" to (330f to 300f),
+        "slower" to (220f to 250f),
+        "faster" to (12f to 40f),
     )
 
     private const val TILE_PX = 512

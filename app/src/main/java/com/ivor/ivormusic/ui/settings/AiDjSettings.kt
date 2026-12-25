@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ivor.ivormusic.R
 import com.ivor.ivormusic.data.AiDjRepository
@@ -83,6 +85,24 @@ class AiDjSettingsViewModel(application: Application) : AndroidViewModel(applica
     var ttsVoice by mutableStateOf(ttsRepository.voice)
         private set
 
+    private val crateDj = com.ivor.ivormusic.data.crate.CrateDj(application)
+    val crate = crateDj.reading
+    val filling = com.ivor.ivormusic.data.crate.CrateFiller.isFilling
+
+    init {
+        // Read from disk if nothing has yet, so the page has something to count.
+        viewModelScope.launch {
+            crateDj.isReady()
+            repository.reloadGemini()
+        }
+    }
+
+    /** Fills the crate now. Asked for by hand, it tries Gemini again even if that had been refusing. */
+    fun fillNow() {
+        repository.forgetGeminiRefusal()
+        com.ivor.ivormusic.work.DjPrebuildWorker.fillNow(getApplication())
+    }
+
     fun updateTtsVoice(voice: String) {
         ttsRepository.voice = voice
         ttsVoice = voice
@@ -95,12 +115,12 @@ internal fun AiDjHubRow(
     selected: Boolean = false,
     model: AiDjSettingsViewModel = viewModel(),
 ) {
-    val hasKey by model.hasApiKey.collectAsState()
+    val crate by model.crate.collectAsState()
     SettingsHubRow(
         icon = Icons.Rounded.AutoAwesome,
         title = stringResource(R.string.aidj_title),
-        value = if (hasKey) stringResource(R.string.aidj_configured)
-        else stringResource(R.string.aidj_not_configured),
+        value = if (crate.songs.isEmpty()) stringResource(R.string.crate_not_yet)
+        else stringResource(R.string.crate_hub_value, crate.songs.size),
         onClick = onClick,
         tint = MaterialTheme.colorScheme.tertiary,
         explanation = stringResource(R.string.aidj_intro),
@@ -162,6 +182,24 @@ internal fun AiDjSettingsPage(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            // What the DJ plays from, which is there with a key or without one.
+            AiDjSectionCard {
+                val crate by model.crate.collectAsState()
+                val filling by model.filling.collectAsState()
+                val gemini by repository.gemini.collectAsState()
+                // Filled in the background, through another instance.
+                LaunchedEffect(filling) { repository.reloadGemini() }
+                CrateSummary(
+                    CrateStatus(
+                        songs = crate.songs.size, fresh = crate.fresh, paced = crate.paced,
+                        filledAt = crate.crate.filledAt, curatedAt = crate.crate.curatedAt,
+                        hasKey = hasKey, gemini = gemini, filling = filling,
+                    ),
+                    now = System.currentTimeMillis(),
+                    onFill = model::fillNow,
+                )
+            }
 
             // Provider.
             AiDjSectionCard {

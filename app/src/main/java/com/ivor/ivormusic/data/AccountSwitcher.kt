@@ -216,6 +216,7 @@ class AccountSwitcher(context: Context) {
             UploadCheckRepository.reloadForActiveProfile(appContext)
             LikedSongsRepository.reloadForActiveProfile(appContext)
             TasteProfileStore.reloadForActiveProfile(appContext)
+            com.ivor.ivormusic.data.crate.CrateStore.reloadForActiveProfile()
         }
 
         /**
@@ -240,6 +241,7 @@ class AccountSwitcher(context: Context) {
             NotInterestedRepository.copyProfileData(appContext, fromProfileId, toProfileId)
             UploadCheckRepository.copyProfileData(appContext, fromProfileId, toProfileId)
             TasteProfileStore.copyProfileData(appContext, fromProfileId, toProfileId)
+            com.ivor.ivormusic.data.crate.CrateStore.copyProfileData(appContext, fromProfileId, toProfileId)
         }
     }
 }

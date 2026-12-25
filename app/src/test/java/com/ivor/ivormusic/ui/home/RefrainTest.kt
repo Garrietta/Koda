@@ -3,8 +3,10 @@ package com.ivor.ivormusic.ui.home
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.runtime.getValue
@@ -13,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
@@ -168,15 +172,18 @@ class RefrainTest {
     private var undone = 0
     private var next by mutableStateOf(listOf("a", "b", "c", "d", "e").map(::row))
     private var playing by mutableStateOf<Song?>(null)
+    private var trouble by mutableStateOf<String?>(null)
+    private var turned by mutableStateOf<com.ivor.ivormusic.ui.player.PlayerViewModel.DjTurned?>(null)
 
-    private fun stage(named: Boolean = true) = compose.setContent {
+    private fun stage(named: Boolean = true, panel: Boolean = false) = compose.setContent {
         NextStage(
-            song = playing, next = next, liked = false, steers = STEERS.filterNot { it.needsDj }, steering = null, failed = false,
+            song = playing, next = next, liked = false, steers = STEERS, steering = null, trouble = trouble, turned = turned,
             recent = song("last"), likedSongs = listOf(song("l1"), song("l2")),
             onPlay = { played = it.song.id }, onTakeOut = { out -> next = next.filterNot { it.id == out.id } }, onPutBack = { undone++ },
             onSteer = { steered = it }, onLike = {}, onPlayRecent = { played = it.id }, onShuffleLiked = { played = "shuffled" },
             onOpenPlayer = {}, onOpenQueue = { played = "queue" }, onOpenDj = { played = "dj" },
-            topInset = 24.dp, panel = false, topBar = {}, named = named,
+            topInset = 24.dp, panel = panel, topBar = {}, named = named,
+            modifier = if (panel) androidx.compose.ui.Modifier.width(341.dp).height(860.dp) else androidx.compose.ui.Modifier,
         )
     }
 
@@ -210,12 +217,46 @@ class RefrainTest {
         assertEquals(5, next.size)
     }
 
-    @Test fun `without the DJ only what works without it is offered`() {
+    @Test fun `every way to turn the music is there for everybody`() {
         playing = song("now")
         stage()
-        compose.onNodeWithText("More like this").performClick()
-        assertEquals(DjSteer.MORE_LIKE_THIS, steered)
-        compose.onNodeWithText("Slower").assertDoesNotExist()
+        for ((words, steer) in listOf(
+            "More like this" to DjSteer.MORE_LIKE_THIS, "Something new" to DjSteer.SURPRISE, "Slower" to DjSteer.SLOWER, "Faster" to DjSteer.FASTER,
+        )) {
+            compose.onNodeWithText(words).performScrollTo().performClick()
+            assertEquals(steer, steered)
+        }
+    }
+
+    @Test fun `unfolded, all four stand where they can be seen`() {
+        playing = song("now")
+        stage(panel = true)
+        for (words in listOf("More like this", "Something new", "Slower", "Faster")) compose.onNodeWithText(words).assertIsDisplayed()
+        compose.onNodeWithText("Faster").performClick()
+        assertEquals(DjSteer.FASTER, steered)
+    }
+
+    @Test fun `a turn is said for a moment and then the page goes back to what is next`() {
+        playing = song("now")
+        stage()
+        compose.onNodeWithText("Next").assertExists()
+        turned = com.ivor.ivormusic.ui.player.PlayerViewModel.DjTurned(DjSteer.SLOWER, 84, 1)
+        compose.waitForIdle()
+        compose.onNodeWithText("Slower, around 84 BPM").assertExists()
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Next").assertExists()
+        // One nobody knows the tempo of says no number.
+        turned = com.ivor.ivormusic.ui.player.PlayerViewModel.DjTurned(DjSteer.FASTER, null, 2)
+        compose.waitForIdle()
+        compose.onNodeWithText("Faster from here").assertExists()
+    }
+
+    @Test fun `when there is no answer the page says why`() {
+        playing = song("now")
+        trouble = "Still learning how fast your songs are."
+        stage()
+        compose.onNodeWithText("Still learning how fast your songs are.").assertExists()
     }
 
     @Test fun `the end of the queue offers a way on`() {

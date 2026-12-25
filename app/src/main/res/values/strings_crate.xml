@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The songs picked for the listener ahead of time, which the DJ and its buttons play from. -->
+    <string name="crate_still_learning">Still learning how fast your songs are. Try again in a few minutes.</string>
+    <string name="crate_nothing_yet">Play or like a few songs first, and the DJ will have something to go on.</string>
+    <string name="crate_nothing_found">Nothing turned up for \u201c%1$s\u201d. Try other words.</string>
+    <string name="crate_turned_slower">Slower, around %1$d BPM</string>
+    <string name="crate_turned_slower_plain">Slower from here</string>
+    <string name="crate_turned_faster">Faster, around %1$d BPM</string>
+    <string name="crate_turned_faster_plain">Faster from here</string>
+    <string name="crate_turned_new">Songs you haven\u2019t played</string>
+    <string name="crate_turned_more">Staying close to this one</string>
+
+    <string name="crate_title">Your DJ\u2019s songs</string>
+    <string name="crate_sub">Picked for you ahead of time and kept on this phone. The DJ, Slower, Faster, Something new and More like this all play from here, so they answer at once.</string>
+    <string name="crate_count_ready">Ready to play</string>
+    <string name="crate_count_new">New to you</string>
+    <string name="crate_count_tempo">Tempo known</string>
+    <string name="crate_updated">Topped up %1$s</string>
+    <string name="crate_not_yet">Not topped up yet</string>
+    <string name="crate_filling">Finding songs for you\u2026</string>
+    <string name="crate_fill_now">Top up now</string>
+    <string name="crate_fill_sub">It also happens every night, and measures tempo on Wi-Fi.</string>
+    <string name="crate_ai_ok">Gemini last added to it %1$s.</string>
+    <string name="crate_ai_ready">Gemini adds to it with the next top-up.</string>
+    <string name="crate_ai_resting">Gemini isn\u2019t answering right now, and nothing here needs it. Rondo tries it again later.</string>
+    <string name="crate_ai_none">Rondo keeps this list by itself. With a Google AI key, Gemini also adds songs, moods and lines for the DJ to say.</string>
+    <string name="crate_hub_value">%1$d songs ready</string>
+</resources>

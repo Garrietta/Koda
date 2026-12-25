@@ -5,18 +5,26 @@ import android.content.Context
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ivor.ivormusic.data.AiDjMix
 import com.ivor.ivormusic.data.AiDjRepository
 import com.ivor.ivormusic.data.AiDjTrack
+import com.ivor.ivormusic.data.AudioProfiler
+import com.ivor.ivormusic.data.DjSteer
 import com.ivor.ivormusic.data.EpisodeProgressRepository
 import com.ivor.ivormusic.data.LikedSongsRepository
 import com.ivor.ivormusic.data.PlayHistoryEntry
 import com.ivor.ivormusic.data.PlaylistRepository
 import com.ivor.ivormusic.data.Song
 import com.ivor.ivormusic.data.StatsRepository
+import com.ivor.ivormusic.data.crate.BlockDataSource
+import com.ivor.ivormusic.data.crate.CrateDj
+import com.ivor.ivormusic.data.crate.CrateFiller
+import com.ivor.ivormusic.data.crate.CrateStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -111,6 +119,104 @@ class CarWalkTest {
         controller.transportControls.pause()
         delay(3_000)
         withContext(Dispatchers.Main) { browser.disconnect() }
+    }
+
+    /**
+     * The DJ on a phone with no AI key, timed (tools/phone_walk.py): what each
+     * button answers in the first minute, then the background run that finds
+     * songs and listens for their tempo, then the same buttons again.
+     */
+    @Test fun fillTheDj() = runBlocking {
+        val dj = CrateDj(context)
+        val filler = CrateFiller(context)
+        assertTrue("this phone has no key", AiDjRepository(context).getApiKey().isBlank())
+        val problems = mutableListOf<String>()
+        suspend fun ask(whenever: String) {
+            for (steer in DjSteer.entries) {
+                val from = SystemClock.elapsedRealtime()
+                val turn = dj.turn(steer, songs[3], setOf(songs[3].id))
+                val took = SystemClock.elapsedRealtime() - from
+                Log.i(DJ_TAG, "$whenever, $steer from ${songs[3].title}: ${turn?.tracks?.size ?: "no"} songs in $took ms, ${turn?.bpm} BPM")
+                turn?.tracks?.take(8)?.forEach { Log.i(DJ_TAG, "      ${it.song.title} - ${it.song.artist}") }
+                if (took > 1_500) problems += "$whenever, $steer took $took ms"
+                if (turn == null && whenever == "filled") problems += "$steer had no answer"
+            }
+        }
+        val known = filler.refreshKnown()
+        Log.i(DJ_TAG, "to begin with: ${known.songs.size} songs, ${known.fresh} new, ${known.paced} with a tempo")
+        ask("empty")
+        val from = SystemClock.elapsedRealtime()
+        filler.run(budgetMs = 150_000L, askAi = true, newSet = true)
+        val full = CrateStore(context).current()
+        Log.i(DJ_TAG, "filled in ${(SystemClock.elapsedRealtime() - from) / 1000} s: ${full.songs.size} songs, ${full.fresh} new, ${full.paced} with a tempo, " +
+            "${full.songs.count { it.pace != null }} with a pace, ${full.crate.ready.size} sets waiting")
+        full.songs.filter { it.entry.measured?.bpm != null }.take(20).forEach {
+            Log.i(DJ_TAG, "      ${it.entry.measured?.bpm?.toInt()} BPM, energy ${"%.2f".format(it.entry.measured?.energy ?: -1f)}: ${it.entry.song.title} - ${it.entry.song.artist}")
+        }
+        if (full.fresh < 20) problems += "only ${full.fresh} new songs were found"
+        ask("filled")
+        val began = SystemClock.elapsedRealtime()
+        val set = dj.nextSet()
+        Log.i(DJ_TAG, "a set, ${set?.title}: ${set?.tracks?.size ?: "no"} songs in ${SystemClock.elapsedRealtime() - began} ms")
+        set?.tracks?.take(12)?.forEach { track ->
+            track.djLine?.let { Log.i(DJ_TAG, "      \"$it\"") }
+            Log.i(DJ_TAG, "      ${track.song.title} - ${track.song.artist}")
+        }
+        if (set == null) problems += "no set"
+        CrateStore.writePending()
+        problems.forEach { Log.e(DJ_TAG, "PROBLEM $it") }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    /**
+     * Tempo as the phone's own decoder hears it: two drum loops whose tempo is
+     * known, and songs read from an ordinary web server a block at a time, the
+     * way one nobody has played is.
+     */
+    @Test fun measureTempos() = runBlocking {
+        val problems = mutableListOf<String>()
+        for (bpm in listOf(92, 128)) {
+            val file = File(context.cacheDir, "beat_$bpm.wav").apply { writeBytes(drums(bpm)) }
+            val from = SystemClock.elapsedRealtime()
+            val pace = AudioProfiler.measurePace("beat$bpm", context, Uri.fromFile(file), 60_000L)
+            Log.i(DJ_TAG, "drums at $bpm: heard ${pace?.bpm}, sure ${pace?.sure}, energy ${pace?.energy}, in ${SystemClock.elapsedRealtime() - from} ms")
+            if (pace?.bpm == null || kotlin.math.abs(pace.bpm!! - bpm) > 3f) problems += "drums at $bpm were heard at ${pace?.bpm}"
+        }
+        for (n in 1..4) {
+            val uri = Uri.parse("https://www.soundhelix.com/examples/mp3/SoundHelix-Song-$n.mp3")
+            val bytes = withContext(Dispatchers.IO) {
+                val asked = java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection
+                asked.requestMethod = "HEAD"
+                asked.contentLengthLong.also { asked.disconnect() }
+            }
+            val from = SystemClock.elapsedRealtime()
+            val pace = AudioProfiler.measurePace(
+                "helix$n", context, uri, 360_000L,
+                data = BlockDataSource(androidx.media3.datasource.DefaultHttpDataSource.Factory(), uri, "helix$n", bytes),
+            )
+            Log.i(DJ_TAG, "web song $n, $bytes bytes: ${pace?.bpm} BPM, sure ${pace?.sure}, energy ${pace?.energy}, in ${SystemClock.elapsedRealtime() - from} ms")
+            if (pace == null) problems += "web song $n was not read"
+        }
+        problems.forEach { Log.e(DJ_TAG, "PROBLEM $it") }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    /** A minute of kick, snare and hats at [bpm], as a WAV file. */
+    private fun drums(bpm: Int): ByteArray {
+        val rate = 44_100
+        val random = java.util.Random(7)
+        val beat = rate * 60 / bpm
+        val out = java.nio.ByteBuffer.allocate(44 + rate * 60 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        out.put("RIFF".toByteArray()).putInt(36 + rate * 60 * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+            .putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(rate * 60 * 2)
+        for (at in 0 until rate * 60) {
+            val since = (at % beat) / rate.toDouble()
+            val hat = (at % (beat / 2)) / rate.toDouble()
+            val kick = if ((at / beat) % 2 == 0) kotlin.math.sin(2 * Math.PI * 58 * since) * kotlin.math.exp(-since * 14) else 0.0
+            val snare = if ((at / beat) % 2 == 1) (random.nextDouble() * 2 - 1) * kotlin.math.exp(-since * 22) * 0.7 else 0.0
+            out.putShort(((kick + snare + (random.nextDouble() * 2 - 1) * kotlin.math.exp(-hat * 90) * 0.18) * 20_000).toInt().coerceIn(-32_000, 32_000).toShort())
+        }
+        return out.array()
     }
 
     @Test fun walk() = runBlocking {
@@ -221,5 +327,6 @@ class CarWalkTest {
 
     private companion object {
         const val TAG = "CarWalk"
+        const val DJ_TAG = "CrateWalk"
     }
 }

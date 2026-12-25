@@ -3,6 +3,7 @@ package com.ivor.ivormusic.data
 /**
  * Represents an Artist or Channel from YouTube Music search results.
  */
+@kotlinx.serialization.Serializable
 data class ArtistItem(
     val id: String, // Channel ID / Browse ID
     val name: String,

@@ -134,7 +134,7 @@ class BackupRepository(context: Context) {
         /**
          * Individual files under `filesDir`.
          *
-         * `audio_profiles.json` and the loudness preferences are measurements
+         * `audio_profiles.json`, `song_pace.json` and the loudness preferences are measurements
          * of the audio itself, not of this device: they cost a download and an
          * analysis pass to reacquire, and they are correct anywhere.
          *
@@ -144,11 +144,12 @@ class BackupRepository(context: Context) {
          * `downloaded_videos_metadata.json`, because the media they point at
          * is not in the file and a restored index of downloads that are not
          * there is worse than no index; and `play_history*.json` /
-         * `liked_songs_meta*.json`, which are one file per profile and travel
-         * in [collectProfileData].
+         * `liked_songs_meta*.json` and `taste_crate*.json`, which are one file
+         * per profile and travel in [collectProfileData].
          */
         private val BACKED_UP_FILES = listOf(
-            "audio_profiles.json"     // measured envelopes, for AutoMix
+            "audio_profiles.json",    // measured envelopes, for AutoMix
+            "song_pace.json"          // measured tempos and energies, for the DJ
         )
 
         // The three allowlists above restate names that are private constants
@@ -204,6 +205,8 @@ class BackupRepository(context: Context) {
         val preferences = collectPreferences()
         val profileManager = ProfileManager(appContext)
         val profiles = profileManager.profiles.value
+        // What the DJ learned a moment ago may still be on its way to its file.
+        com.ivor.ivormusic.data.crate.CrateStore.writePending()
         val profileData = collectProfileData(profiles)
         val files = collectFiles()
 
@@ -336,6 +339,7 @@ class BackupRepository(context: Context) {
                     TasteProfileStore.keyFor(appContext, profile.id),
                     null
                 )?.takeIf { it.isNotBlank() },
+                tasteCrate = readText(com.ivor.ivormusic.data.crate.CrateStore.fileFor(appContext, profile.id)),
                 uploadMutes = uploads.getStringSet(
                     UploadCheckRepository.mutedKeyFor(appContext, profile.id),
                     null
@@ -431,6 +435,7 @@ class BackupRepository(context: Context) {
      */
     suspend fun apply(snapshot: BackupSnapshot): RestoreResult = withContext(Dispatchers.IO) {
         try {
+            com.ivor.ivormusic.data.crate.CrateStore.handsOff()
             val profileMap = restoreProfiles(snapshot)
             restorePreferences(snapshot)
             restoreProfileData(snapshot, profileMap)
@@ -452,6 +457,7 @@ class BackupRepository(context: Context) {
             throw e
         } catch (e: Exception) {
             KLog.e(TAG, "Restore failed", e)
+            com.ivor.ivormusic.data.crate.CrateStore.handsOn()
             RestoreResult(success = false, error = "The restore could not be completed.")
         }
     }
@@ -659,6 +665,8 @@ class BackupRepository(context: Context) {
                 data.tasteProfile?.let {
                     tasteEditor.putString(TasteProfileStore.keyFor(appContext, localId), it)
                 }
+                // Like stated taste, only a backup that has one replaces it.
+                data.tasteCrate?.let { writeFile(com.ivor.ivormusic.data.crate.CrateStore.fileFor(appContext, localId), it) }
                 data.uploadMutes?.let {
                     uploadEditor.putStringSet(UploadCheckRepository.mutedKeyFor(appContext, localId), it)
                 }

@@ -12,6 +12,10 @@ class AutoArtworkTest {
         keys.forEach { assertNotNull(it, AutoArtwork.artFor(listOf("category", "$it.png"))) }
     }
 
+    @Test fun `every turn of the music has a tile`() {
+        listOf("slower", "faster", "recommended", "repeat").forEach { assertNotNull(it, AutoArtwork.artFor(listOf("category", "$it.png"))) }
+    }
+
     @Test fun `unknown and null ids have no tile`() {
         assertNull(AutoArtwork.categoryKey(null))
         assertNull(AutoArtwork.categoryKey("root"))

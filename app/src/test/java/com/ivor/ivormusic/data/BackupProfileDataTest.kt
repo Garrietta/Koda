@@ -43,6 +43,8 @@ class BackupProfileDataTest {
             likedSongIds = setOf("s1", "s2"),
             likedSongs = """[{"id":"s1","title":"T"}]""",
             searchHistory = "first|second",
+            tasteProfile = """{"artists":[{"name":"A"}]}""",
+            tasteCrate = """{"songs":[{"song":{"id":"s1"},"source":"AI"}],"plans":[]}""",
             uploadMutes = setOf("UC3"),
         )
 
@@ -61,6 +63,7 @@ class BackupProfileDataTest {
             BackupProfileData(likedSongIds = setOf("s1")),
             BackupProfileData(likedSongs = "[]"),
             BackupProfileData(searchHistory = "q"),
+            BackupProfileData(tasteCrate = "{}"),
             BackupProfileData(uploadMutes = setOf("UC1")),
         ).forEach { assertEquals(false, it.isEmpty) }
     }
